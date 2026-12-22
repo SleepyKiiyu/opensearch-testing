@@ -116,6 +116,16 @@ opensearch-cluster:
         prometheus.indices: "false"
         prometheus.cluster.settings: "true"
 
+    # --- operator "init" helper: chown -R 1000:1000 on the data volume ------------------------
+    # Needs root for chown only: everything dropped except CHOWN (Pod Security "baseline" allows it).
+    initHelper:
+      securityContext:
+        runAsUser: 0
+        runAsNonRoot: false
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL], add: [CHOWN]}
+        seccompProfile: {type: RuntimeDefault}
+
     # --- defaults merged into every node pool (lab patch) -------------------------------------
     nodePoolDefaults:
       pdb:
