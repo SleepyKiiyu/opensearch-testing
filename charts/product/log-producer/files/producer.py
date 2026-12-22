@@ -98,7 +98,9 @@ def main():
     client = OpenSearch(
         hosts=[URL],
         http_auth=(os.environ["OPENSEARCH_USERNAME"], os.environ["OPENSEARCH_PASSWORD"]),
-        use_ssl=True, verify_certs=True, ssl_assert_hostname=True, ssl_show_warn=True,
+        # verify_certs=True checks the chain AND the hostname (urllib3 default); ssl_assert_hostname
+        # only takes an explicit hostname string, never True.
+        use_ssl=True, verify_certs=True, ssl_show_warn=True,
         ca_certs=os.environ.get("OPENSEARCH_CA", "/etc/sandbox-ca/ca.crt"),
         timeout=15, retry_on_timeout=True, max_retries=2,
     )
