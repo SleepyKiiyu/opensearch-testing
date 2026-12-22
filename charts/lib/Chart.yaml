@@ -1,0 +1,5 @@
+apiVersion: v2
+name: lib
+description: Library chart - shared templates (TLS ingress route, certificate, Vault SecretStore) used by every lab chart
+type: library
+version: 1.0.0

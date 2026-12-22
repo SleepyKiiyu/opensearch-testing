@@ -1,0 +1,79 @@
+{{- $p := .Values.pki -}}
+# Sync waves: cert-manager/trust-manager Deployments (wave 0) must be Healthy before
+# Argo CD creates these resources (their admission webhooks must answer).
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+  annotations: {argocd.argoproj.io/sync-wave: "1"}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sandbox-root-ca
+  namespace: {{ .Release.Namespace }}
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  isCA: true
+  commonName: {{ $p.root.commonName }}
+  subject:
+    organizations: [{{ $p.organization | quote }}]
+  secretName: sandbox-root-ca
+  duration: {{ $p.root.duration }}
+  privateKey: {algorithm: {{ $p.root.algorithm }}, size: {{ $p.root.size }}, rotationPolicy: Never}
+  usages: [cert sign, crl sign, digital signature]
+  issuerRef: {kind: ClusterIssuer, name: selfsigned}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: sandbox-root
+  annotations: {argocd.argoproj.io/sync-wave: "3"}
+spec:
+  ca:
+    secretName: sandbox-root-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sandbox-intermediate-ca
+  namespace: {{ .Release.Namespace }}
+  annotations: {argocd.argoproj.io/sync-wave: "4"}
+spec:
+  isCA: true
+  commonName: {{ $p.intermediate.commonName }}
+  subject:
+    organizations: [{{ $p.organization | quote }}]
+  secretName: sandbox-intermediate-ca
+  duration: {{ $p.intermediate.duration }}
+  renewBefore: {{ $p.intermediate.renewBefore }}
+  privateKey: {algorithm: {{ $p.intermediate.algorithm }}, size: {{ $p.intermediate.size }}, rotationPolicy: Always}
+  usages: [cert sign, crl sign, digital signature]
+  issuerRef: {kind: ClusterIssuer, name: sandbox-root}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ $p.issuer }}
+  annotations: {argocd.argoproj.io/sync-wave: "5"}
+spec:
+  ca:
+    secretName: sandbox-intermediate-ca
+---
+# The root certificate, published as ConfigMap "sandbox-ca" (key ca.crt) in every namespace.
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: sandbox-ca
+  annotations: {argocd.argoproj.io/sync-wave: "5"}
+spec:
+  sources:
+    - secret:
+        name: sandbox-root-ca
+        key: ca.crt
+  target:
+    configMap:
+      key: ca.crt
+    namespaceSelector: {}

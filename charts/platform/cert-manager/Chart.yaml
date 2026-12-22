@@ -1,0 +1,15 @@
+apiVersion: v2
+name: cert-manager
+description: PKI of the lab - cert-manager + trust-manager + CA hierarchy (root -> intermediate -> ClusterIssuer sandbox-ca) + CA bundle in every namespace
+type: application
+version: 1.0.0
+dependencies:
+  - name: cert-manager
+    version: v1.22.0
+    repository: https://charts.jetstack.io
+  - name: trust-manager
+    version: v0.26.0
+    repository: https://charts.jetstack.io
+  - name: lib
+    version: 1.0.0
+    repository: file://../../lib

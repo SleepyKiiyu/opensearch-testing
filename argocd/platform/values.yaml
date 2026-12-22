@@ -7,7 +7,7 @@ global: {}
 # ---------------------------------------------------------------------------
 components:
   prometheus-crds:            # CRDs first: every chart may ship a ServiceMonitor/PrometheusRule
-    enabled: false
+    enabled: true
     wave: -10
     namespace: monitoring
     repoURL: https://prometheus-community.github.io/helm-charts
@@ -15,7 +15,7 @@ components:
     version: 34.0.0
     serverSideApply: true     # CRDs are too big for client-side apply annotations
   reloader:                   # restarts pods when a mounted Secret/ConfigMap changes (cert renewals)
-    enabled: false
+    enabled: true
     wave: -10
     namespace: reloader
     podSecurity: restricted
@@ -30,7 +30,7 @@ components:
             requests: {cpu: 10m, memory: 64Mi}
             limits: {memory: 128Mi}
   cert-manager:
-    enabled: false
+    enabled: true
     wave: -9
     namespace: cert-manager
     podSecurity: restricted
