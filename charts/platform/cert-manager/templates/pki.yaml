@@ -61,19 +61,3 @@ metadata:
 spec:
   ca:
     secretName: sandbox-intermediate-ca
----
-# The root certificate, published as ConfigMap "sandbox-ca" (key ca.crt) in every namespace.
-apiVersion: trust.cert-manager.io/v1alpha1
-kind: Bundle
-metadata:
-  name: sandbox-ca
-  annotations: {argocd.argoproj.io/sync-wave: "5"}
-spec:
-  sources:
-    - secret:
-        name: sandbox-root-ca
-        key: ca.crt
-  target:
-    configMap:
-      key: ca.crt
-    namespaceSelector: {}

@@ -1,0 +1,49 @@
+{{- if .Values.dashboard.enabled }}
+{{ include "lib.secretStore" (dict "ctx" . "role" "traefik") }}
+---
+# Basic-auth credentials (username/password) from Vault secret/platform/monitoring/basic-auth
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ops-basic-auth
+  namespace: kube-system
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: SecretStore, name: vault}
+  target:
+    name: ops-basic-auth
+    template:
+      type: kubernetes.io/basic-auth
+  dataFrom:
+    - extract: {key: platform/monitoring/basic-auth}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ops-basic-auth
+  namespace: kube-system
+spec:
+  basicAuth:
+    secret: ops-basic-auth
+    removeHeader: true
+---
+{{ include "lib.certificate" (dict "ctx" . "name" "traefik-dashboard-ingress" "dnsNames" (list (printf "traefik.%s" .Values.global.domain))) }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: traefik-dashboard
+  namespace: kube-system
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`traefik.{{ .Values.global.domain }}`)
+      kind: Rule
+      middlewares:
+        - name: ops-basic-auth
+      services:
+        - name: api@internal
+          kind: TraefikService
+  tls:
+    secretName: traefik-dashboard-ingress-tls
+{{- end }}

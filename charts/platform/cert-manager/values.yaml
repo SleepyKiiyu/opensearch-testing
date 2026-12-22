@@ -7,8 +7,7 @@ global:
 #   ClusterIssuer selfsigned -> sandbox-root-ca (offline-style root, 10y, P-384)
 #   ClusterIssuer sandbox-root -> sandbox-intermediate-ca (3y, P-384, pathLen 0)
 #   ClusterIssuer sandbox-ca   -> every leaf certificate (P-256, 90d, see charts/lib)
-# trust-manager publishes the ROOT certificate as ConfigMap "sandbox-ca" (key ca.crt) in
-# every namespace, so any client can verify any lab certificate.
+# The root certificate is published in every namespace by the trust-manager app.
 # ---------------------------------------------------------------------------
 pki:
   organization: Sandbox Lab
@@ -54,24 +53,3 @@ cert-manager:
     resources:
       requests: {cpu: 10m, memory: 64Mi}
       limits: {memory: 256Mi}
-
-# ---------------------------------------------------------------------------
-# trust-manager - https://cert-manager.io/docs/trust/trust-manager/
-# ---------------------------------------------------------------------------
-trust-manager:
-  replicaCount: 2
-  podDisruptionBudget: {enabled: true, minAvailable: 1}
-  crds:
-    enabled: true
-    keep: true
-  app:
-    trust:
-      namespace: cert-manager        # Bundle sources are read from this namespace only
-    minTLSVersion: VersionTLS13
-    metrics:
-      service:
-        servicemonitor:
-          enabled: true
-  resources:
-    requests: {cpu: 10m, memory: 64Mi}
-    limits: {memory: 256Mi}

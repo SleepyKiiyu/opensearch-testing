@@ -1,0 +1,9 @@
+apiVersion: v2
+name: trust-manager
+description: trust-manager + Bundle "sandbox-ca" - publishes the lab root CA as ConfigMap sandbox-ca (key ca.crt) in every namespace
+type: application
+version: 1.0.0
+dependencies:
+  - name: trust-manager
+    version: v0.26.0
+    repository: https://charts.jetstack.io

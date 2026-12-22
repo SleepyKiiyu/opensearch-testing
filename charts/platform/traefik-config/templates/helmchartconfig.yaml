@@ -1,0 +1,51 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    deployment:
+      replicas: {{ .Values.traefik.replicas }}
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 256Mi}
+    global:
+      checkNewVersion: false
+      sendAnonymousUsage: false
+    ports:
+      web:
+        exposedPort: {{ .Values.traefik.httpPort }}
+        http:
+          redirections:
+            entryPoint:
+              to: websecure
+              scheme: https
+              permanent: true
+      websecure:
+        exposedPort: {{ .Values.global.httpsPort }}
+        http:
+          middlewares:
+            - kube-system-security-headers@kubernetescrd
+          tls:
+            enabled: true
+    logs:
+      general:
+        format: json
+        level: {{ .Values.traefik.logLevel }}
+      access:
+        enabled: true
+        format: json
+    metrics:
+      prometheus:
+        serviceMonitor:
+          enabled: true
+    ingressRoute:
+      dashboard:
+        enabled: false          # replaced by our authenticated route below
+    providers:
+      kubernetesCRD:
+        allowCrossNamespace: false

@@ -1,0 +1,9 @@
+apiVersion: v2
+name: external-secrets
+description: External Secrets Operator - syncs Vault secrets into Kubernetes Secrets (one SecretStore per namespace, least privilege)
+type: application
+version: 1.0.0
+dependencies:
+  - name: external-secrets
+    version: 3.0.0
+    repository: https://charts.external-secrets.io

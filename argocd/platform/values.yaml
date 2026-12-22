@@ -44,9 +44,15 @@ components:
     podSecurity: restricted
     path: charts/platform/cert-manager
     serverSideApply: true
-  vault:
+  trust-manager:              # separate app: its webhook cert needs cert-manager's webhook up
     enabled: true
     wave: -8
+    namespace: cert-manager
+    path: charts/platform/trust-manager
+    serverSideApply: true
+  vault:
+    enabled: true
+    wave: -7
     namespace: vault
     podSecurity: restricted
     path: charts/platform/vault
@@ -58,38 +64,38 @@ components:
           - '.spec.volumeClaimTemplates[]?.kind'
   external-secrets:
     enabled: false
-    wave: -7
+    wave: -6
     namespace: external-secrets
     podSecurity: restricted
     path: charts/platform/external-secrets
     serverSideApply: true
   traefik-config:
     enabled: false
-    wave: -6
+    wave: -5
     namespace: kube-system    # Rancher Desktop's bundled Traefik lives here
     path: charts/platform/traefik-config
   ldap:
     enabled: false
-    wave: -5
+    wave: -4
     namespace: ldap
     podSecurity: restricted
     path: charts/platform/ldap
   seaweedfs:
     enabled: false
-    wave: -4
+    wave: -3
     namespace: seaweedfs
     podSecurity: restricted
     path: charts/platform/seaweedfs
   monitoring:
     enabled: false
-    wave: -3
+    wave: -2
     namespace: monitoring
     podSecurity: privileged   # node-exporter needs host PID/network to read node metrics
     path: charts/platform/monitoring
     serverSideApply: true
   argocd:                     # Argo CD manages itself (same values as the bootstrap + platform extras)
     enabled: false
-    wave: -2
+    wave: -1
     namespace: argocd
     multiSource: true
     repoURL: https://argoproj.github.io/argo-helm
