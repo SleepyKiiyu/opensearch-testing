@@ -1,0 +1,139 @@
+{{- $name := include "stack.name" . -}}
+{{- $c := .Values.opensearchConfig -}}
+{{- $ns := .Release.Namespace -}}
+# Terraform runs inside the cluster: reaches OpenSearch through its Service (no REST ingress),
+# keeps its state in a Secret of this namespace (locked with a Lease).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-terraform
+  namespace: {{ $ns }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-terraform
+  namespace: {{ $ns }}
+rules:   # kubernetes backend: state Secret + lock Lease, nothing else
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, create, update, patch, delete]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-terraform
+  namespace: {{ $ns }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-terraform}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}-terraform, namespace: {{ $ns }}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-terraform
+  namespace: {{ $ns }}
+data:
+{{ (.Files.Glob "files/terraform/*.tf").AsConfig | indent 2 }}
+{{- define "stack.terraformPod" -}}
+{{- $name := include "stack.name" .ctx -}}
+{{- $c := .ctx.Values.opensearchConfig -}}
+serviceAccountName: {{ $name }}-terraform
+restartPolicy: {{ .restartPolicy }}
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile: {type: RuntimeDefault}
+containers:
+  - name: terraform
+    image: {{ $c.terraformImage }}
+    command: [/bin/sh, -ec]
+    args:
+      - |
+        mkdir -p /tmp/work && cp /tf/*.tf /tmp/work/ && cd /tmp/work
+        terraform init -input=false -no-color -backend-config=namespace={{ .ctx.Release.Namespace }}
+        {{ .command }}
+    env:
+      - {name: HOME, value: /tmp}
+      - {name: TF_IN_AUTOMATION, value: "true"}
+      - {name: TF_VAR_environment, value: {{ include "stack.env" .ctx | quote }}}
+      - {name: TF_VAR_opensearch_url, value: "https://{{ include "stack.osHost" .ctx }}:9200"}
+      - {name: TF_VAR_opensearch_version, value: {{ index .ctx.Values "opensearch-cluster" "cluster" "general" "version" | quote }}}
+      - {name: TF_VAR_retention_app_logs, value: {{ $c.retention.appLogs | quote }}}
+      - {name: TF_VAR_retention_audit_logs, value: {{ $c.retention.auditLogs | quote }}}
+      - {name: TF_VAR_rollover_min_size, value: {{ $c.rollover.minSize | quote }}}
+      - {name: TF_VAR_rollover_min_age, value: {{ $c.rollover.minAge | quote }}}
+      - {name: TF_VAR_snapshot_schedule, value: {{ $c.snapshots.schedule | quote }}}
+      - {name: TF_VAR_snapshot_keep, value: {{ $c.snapshots.keep | quote }}}
+      - name: TF_VAR_admin_username
+        valueFrom: {secretKeyRef: {name: {{ $name }}-admin-credentials, key: username}}
+      - name: TF_VAR_admin_password
+        valueFrom: {secretKeyRef: {name: {{ $name }}-admin-credentials, key: password}}
+      - name: TF_VAR_app_writer_password
+        valueFrom: {secretKeyRef: {name: {{ $name }}-app-writer, key: password}}
+      - name: TF_VAR_monitoring_password
+        valueFrom: {secretKeyRef: {name: {{ $name }}-monitoring, key: password}}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {memory: 512Mi}
+    volumeMounts:
+      - {name: tf, mountPath: /tf}
+      - {name: tmp, mountPath: /tmp}
+      - {name: ca, mountPath: /etc/sandbox-ca}
+volumes:
+  - name: tf
+    configMap: {name: {{ $name }}-terraform}
+  - name: tmp
+    emptyDir: {}
+  - name: ca
+    configMap: {name: sandbox-ca}
+{{- end }}
+---
+# Apply after every sync, once every resource (the cluster included) is Healthy.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-terraform-apply
+  namespace: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      annotations:
+        checksum/terraform: {{ (.Files.Glob "files/terraform/*.tf").AsConfig | sha256sum }}
+    spec:
+      {{- include "stack.terraformPod" (dict "ctx" . "restartPolicy" "Never" "command" "terraform apply -input=false -no-color -auto-approve") | nindent 6 }}
+{{- if $c.driftCheck.enabled }}
+---
+# Drift detection: plan -detailed-exitcode exits 2 when the live config differs from Git
+# -> the Job fails -> Prometheus alert KubeJobFailed. Read-only: no lock, no apply.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}-terraform-drift
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $c.driftCheck.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          {{- include "stack.terraformPod" (dict "ctx" . "restartPolicy" "Never" "command" "terraform plan -input=false -no-color -lock=false -detailed-exitcode") | nindent 10 }}
+{{- end }}

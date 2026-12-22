@@ -1,0 +1,32 @@
+{{- $name := include "stack.name" . -}}
+{{- $ns := .Release.Namespace -}}
+# Prometheus scrapes the exporter plugin on every node over HTTPS (lab CA verified) with the
+# dedicated "monitoring" user. (The operator's own ServiceMonitor cannot set a CA.)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}-opensearch
+  namespace: {{ $ns }}
+spec:
+  # Only the per-node-pool headless Services (label opensearch-nodepool): exactly one target
+  # per node. The cluster Service and the discovery Service would duplicate targets.
+  selector:
+    matchLabels:
+      opensearch.org/opensearch-cluster: {{ $name }}
+    matchExpressions:
+      - {key: opensearch.org/opensearch-nodepool, operator: Exists}
+  endpoints:
+    - port: http
+      path: /_prometheus/metrics
+      scheme: https
+      interval: 30s
+      scrapeTimeout: 20s
+      basicAuth:
+        username: {name: {{ $name }}-monitoring, key: username}
+        password: {name: {{ $name }}-monitoring, key: password}
+      tlsConfig:
+        ca: {configMap: {name: sandbox-ca, key: ca.crt}}
+        serverName: {{ include "stack.osHost" . }}
+      relabelings:
+        - {sourceLabels: [__meta_kubernetes_pod_name], targetLabel: node}
+        - {targetLabel: environment, replacement: {{ include "stack.env" . }}}

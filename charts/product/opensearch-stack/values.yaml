@@ -102,10 +102,7 @@ opensearch-cluster:
         # --- security plugin ---
         plugins.security.restapi.roles_enabled: '["all_access","security_rest_api_access"]'
         plugins.security.system_indices.enabled: "true"
-        plugins.security.audit.type: internal_opensearch                  # audit log -> security-auditlog-* indices
-        plugins.security.audit.config.disabled_rest_categories: '["AUTHENTICATED","GRANTED_PRIVILEGES"]'
-        plugins.security.audit.config.disabled_transport_categories: '["AUTHENTICATED","GRANTED_PRIVILEGES"]'
-        plugins.security.audit.config.ignore_users: '["kibanaserver","monitoring"]'
+        plugins.security.audit.type: internal_opensearch    # audit sink: security-auditlog-* indices (what is audited: Terraform, dynamic)
         # --- safety ---
         action.destructive_requires_name: "true"                          # no DELETE /_all or wildcards
         cluster.routing.allocation.disk.watermark.low: "85%"
@@ -234,6 +231,22 @@ opensearch-cluster:
       resources:
         requests: {cpu: 200m, memory: 512Mi}
         limits: {memory: 1Gi}
+
+# ---------------------------------------------------------------------------------------------
+# OpenSearch configuration as code (Terraform Job, files/terraform). Env files override these.
+# ---------------------------------------------------------------------------------------------
+opensearchConfig:
+  terraformImage: hashicorp/terraform:1.17.3
+  retention: {appLogs: 7d, auditLogs: 30d}
+  rollover: {minSize: 1gb, minAge: 1d}
+  snapshots: {schedule: "0 */6 * * *", keep: 8}
+  driftCheck:
+    enabled: true
+    schedule: "17 * * * *"                     # hourly "terraform plan -detailed-exitcode"
+
+tests:
+  enabled: true
+  image: python:3.15.3-slim
 
 # ---------------------------------------------------------------------------------------------
 # Python log producer (charts/product/log-producer)
