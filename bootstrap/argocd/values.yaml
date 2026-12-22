@@ -1,0 +1,137 @@
+# Argo CD - chart argo/argo-cd 10.20.13 (Argo CD v3.6.7)
+# https://argo-cd.readthedocs.io/en/stable/  -  https://github.com/argoproj/argo-helm/tree/main/charts/argo-cd
+#
+# Used twice:
+#  1. `make bootstrap` installs Argo CD with this file (+ values-gitea-hostkey.yaml).
+#  2. The platform app "argocd" then manages Argo CD itself with this file + values-platform.yaml
+#     (features that need the platform: cert-manager certificate, LDAP login, ServiceMonitors).
+
+global:
+  domain: argocd.sandbox.home.arpa
+  # Single-node lab: prefer spreading replicas, never block scheduling.
+  affinity:
+    podAntiAffinity: soft
+  networkPolicy:
+    create: false          # NetworkPolicies are managed in charts/platform (phase "hardening")
+
+configs:
+  params:
+    server.insecure: false               # argocd-server keeps serving TLS; Traefik re-encrypts to it
+    controller.diff.server.side: "true"  # server-side diff: fewer false "OutOfSync"
+    applicationsetcontroller.enable.progressive.syncs: "false"
+
+  cm:
+    url: https://argocd.sandbox.home.arpa:8443
+    admin.enabled: true                  # break-glass local admin; humans log in through LDAP (Dex)
+    exec.enabled: false
+    timeout.reconciliation: 180s
+    kustomize.buildOptions: --enable-helm
+    statusbadge.enabled: false
+    # --- Health checks -----------------------------------------------------------------
+    # 1. Application: makes sync waves of app-of-apps wait for child apps to be Healthy.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then
+          hs.message = obj.status.health.message
+        end
+      end
+      return hs
+    # 2. OpenSearchCluster: Healthy only when the operator reports RUNNING + green.
+    resource.customizations.health.opensearch.org_OpenSearchCluster: |
+      hs = {status = "Progressing", message = "Waiting for the operator"}
+      if obj.status ~= nil then
+        local phase = obj.status.phase or "?"
+        local health = obj.status.health or "?"
+        hs.message = "phase=" .. phase .. " health=" .. health
+        if phase == "RUNNING" and health == "green" then
+          hs.status = "Healthy"
+        elseif health == "red" then
+          hs.status = "Degraded"
+        end
+      end
+      return hs
+    # 3. Traefik/k3s HelmChartConfig has no status: treat as Healthy once applied.
+    resource.customizations.health.helm.cattle.io_HelmChartConfig: |
+      return {status = "Healthy", message = "applied"}
+
+  rbac:
+    # Nobody gets anything by default; LDAP groups are mapped to roles.
+    policy.default: ""
+    scopes: "[groups]"
+    policy.csv: |
+      g, argocd-admins, role:admin
+      g, argocd-readonly, role:readonly
+
+  # Helm repositories used by the wrapper charts' dependencies (declarative repo config).
+  repositories:
+    jetstack:
+      name: jetstack
+      type: helm
+      url: https://charts.jetstack.io
+    hashicorp:
+      name: hashicorp
+      type: helm
+      url: https://helm.releases.hashicorp.com
+    external-secrets:
+      name: external-secrets
+      type: helm
+      url: https://charts.external-secrets.io
+    prometheus-community:
+      name: prometheus-community
+      type: helm
+      url: https://prometheus-community.github.io/helm-charts
+    seaweedfs:
+      name: seaweedfs
+      type: helm
+      url: https://seaweedfs.github.io/seaweedfs/helm
+    stakater:
+      name: stakater
+      type: helm
+      url: https://stakater.github.io/stakater-charts
+    argo:
+      name: argo
+      type: helm
+      url: https://argoproj.github.io/argo-helm
+
+controller:
+  replicas: 1                            # >1 = sharding by cluster; one cluster here
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+
+server:
+  replicas: 2
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+
+repoServer:
+  replicas: 2
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+applicationSet:
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+redis:
+  enabled: true                          # redis-ha needs 3 nodes (hard anti-affinity)
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+dex:
+  enabled: true
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 128Mi}
+
+notifications:
+  enabled: false

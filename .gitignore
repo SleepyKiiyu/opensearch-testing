@@ -1,3 +1,7 @@
+# local scratch (port-forward CA files, old PoC state)
 .work/
-terraform/.terraform/
-terraform/*.tfstate*
+# Helm dependencies are rebuilt from Chart.lock (locally and by Argo CD)
+charts/**/charts/*.tgz
+# Terraform (state lives in a Kubernetes Secret, never in git)
+**/.terraform/
+*.tfstate*

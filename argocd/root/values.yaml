@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------------------
+# Global settings shared by every Application (passed down as Helm values).
+# ---------------------------------------------------------------------------
+git:
+  org: sandbox
+  repo: opensearch-testing
+  repoURL: ssh://git@gitea-ssh.gitea.svc.cluster.local/sandbox/opensearch-testing.git
+  revision: production-grade
+
+# Private DNS zone (RFC 8375 "home.arpa" = reserved for private networks) and the
+# Traefik HTTPS port exposed on the host by Rancher Desktop.
+domain: sandbox.home.arpa
+httpsPort: 8443
+
+# OpenSearch environments deployed by the "product" application.
+environments:
+  - test
+  - prod
+
+platform:
+  enabled: true
+product:
+  enabled: true

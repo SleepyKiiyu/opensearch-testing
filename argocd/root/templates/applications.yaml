@@ -1,0 +1,49 @@
+{{- if .Values.platform.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: {{ .Values.git.repoURL }}
+    targetRevision: {{ .Values.git.revision }}
+    path: argocd/platform
+    helm:
+      valuesObject:
+        {{- include "root.global" . | nindent 8 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  {{- include "root.syncPolicy" . | nindent 2 }}
+{{- end }}
+{{- if .Values.product.enabled }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: product
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"     # after the platform is Healthy
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: product
+  source:
+    repoURL: {{ .Values.git.repoURL }}
+    targetRevision: {{ .Values.git.revision }}
+    path: argocd/product
+    helm:
+      valuesObject:
+        {{- include "root.global" . | nindent 8 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  {{- include "root.syncPolicy" . | nindent 2 }}
+{{- end }}
