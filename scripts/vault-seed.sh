@@ -18,13 +18,15 @@ val() {
   printf '%s' "$v"
 }
 
-echo "==> secrets (KV v2 at secret/)"
-vault kv put secret/opensearch/admin username=admin \
-  password="$(val opensearch/admin password opensearch opensearch-admin-credentials password)" >/dev/null
-vault kv put secret/opensearch/dashboards username=kibanaserver \
-  password="$(val opensearch/dashboards password opensearch opensearch-dashboards-credentials password)" >/dev/null
-vault kv put secret/opensearch/app-writer username=app-writer \
-  password="$(val opensearch/app-writer password none none none)" >/dev/null
+echo "==> environment '$LAB_ENV' secrets (KV v2 at secret/$VPATH/)"
+vault kv put "secret/$VPATH/admin" username=admin \
+  password="$(val "$VPATH/admin" password "$NS" "$NAME-admin-credentials" password)" >/dev/null
+vault kv put "secret/$VPATH/dashboards" username=kibanaserver \
+  password="$(val "$VPATH/dashboards" password "$NS" "$NAME-dashboards-credentials" password)" >/dev/null
+vault kv put "secret/$VPATH/app-writer" username=app-writer \
+  password="$(val "$VPATH/app-writer" password none none none)" >/dev/null
+
+echo "==> shared LDAP secrets (secret/ldap/)"
 vault kv put secret/ldap/admin dn=cn=admin,dc=lab,dc=local \
   password="$(val ldap/admin password ldap openldap-env LDAP_ADMIN_PASSWORD)" >/dev/null
 vault kv put secret/ldap/bind dn=cn=opensearch-bind,dc=lab,dc=local \
@@ -45,4 +47,4 @@ vault write auth/kubernetes/role/external-secrets \
   bound_service_account_namespaces=external-secrets \
   policies=external-secrets ttl=1h >/dev/null
 
-echo "==> done"; vault kv list secret/ ; vault kv list secret/opensearch; vault kv list secret/ldap
+echo "==> done"; vault kv list secret/ ; vault kv list "secret/$VPATH"; vault kv list secret/ldap

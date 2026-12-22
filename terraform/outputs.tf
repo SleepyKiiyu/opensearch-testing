@@ -5,3 +5,7 @@ output "roles" {
 output "index" {
   value = opensearch_index.app_logs.name
 }
+
+output "environment" {
+  value = local.environment
+}

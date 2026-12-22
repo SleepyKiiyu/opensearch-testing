@@ -1,0 +1,88 @@
+{{- $name := include "env.name" . -}}
+{{- $ns := .Values.namespace -}}
+{{- $t := .Values.tls -}}
+# All certificates are issued by {{ $t.issuerKind }} "{{ $t.issuer }}". The operator requires
+# unencrypted PKCS#8 keys and secrets containing tls.crt / tls.key / ca.crt.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-transport
+  namespace: {{ $ns }}
+  labels: {{- include "env.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $name }}-transport-tls
+  commonName: {{ $name }}-node            # -> spec.security.tls.transport.nodesDn
+  subject: {organizations: [{{ $t.organization }}]}
+  duration: {{ $t.duration }}
+  privateKey: {algorithm: RSA, size: {{ $t.keySize }}, encoding: PKCS8, rotationPolicy: Always}
+  usages: [server auth, client auth, digital signature, key encipherment]
+  dnsNames:
+    - {{ $name }}-discovery
+    - "*.{{ $name }}-{{ .Values.opensearch.nodePool.component }}"
+    - "*.{{ $name }}-{{ .Values.opensearch.nodePool.component }}.{{ $ns }}.svc"
+    - "*.{{ $name }}-{{ .Values.opensearch.nodePool.component }}.{{ $ns }}.svc.cluster.local"
+  issuerRef: {kind: {{ $t.issuerKind }}, name: {{ $t.issuer }}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-http
+  namespace: {{ $ns }}
+  labels: {{- include "env.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $name }}-http-tls
+  commonName: {{ $name }}
+  subject: {organizations: [{{ $t.organization }}]}
+  duration: {{ $t.duration }}
+  privateKey: {algorithm: RSA, size: {{ $t.keySize }}, encoding: PKCS8, rotationPolicy: Always}
+  usages: [server auth, client auth, digital signature, key encipherment]
+  dnsNames:
+    - {{ $name }}
+    - {{ $name }}.{{ $ns }}
+    - {{ $name }}.{{ $ns }}.svc
+    - {{ $name }}.{{ $ns }}.svc.cluster.local
+    - "*.{{ $name }}-{{ .Values.opensearch.nodePool.component }}"
+    - "*.{{ $name }}-{{ .Values.opensearch.nodePool.component }}.{{ $ns }}.svc"
+    - "*.{{ $name }}-{{ .Values.opensearch.nodePool.component }}.{{ $ns }}.svc.cluster.local"
+    - localhost                           # kubectl port-forward access
+  ipAddresses: [127.0.0.1]
+  issuerRef: {kind: {{ $t.issuerKind }}, name: {{ $t.issuer }}}
+---
+# Super-admin client certificate (securityadmin / operator) -> tls.http.adminDn
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-admin
+  namespace: {{ $ns }}
+  labels: {{- include "env.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $name }}-admin-cert
+  commonName: {{ $name }}-admin
+  subject: {organizations: [{{ $t.organization }}]}
+  duration: {{ $t.duration }}
+  privateKey: {algorithm: RSA, size: {{ $t.keySize }}, encoding: PKCS8, rotationPolicy: Always}
+  usages: [client auth, digital signature, key encipherment]
+  issuerRef: {kind: {{ $t.issuerKind }}, name: {{ $t.issuer }}}
+{{- if .Values.dashboards.enabled }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-dashboards
+  namespace: {{ $ns }}
+  labels: {{- include "env.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $name }}-dashboards-tls
+  commonName: {{ $name }}-dashboards
+  subject: {organizations: [{{ $t.organization }}]}
+  duration: {{ $t.duration }}
+  privateKey: {algorithm: RSA, size: {{ $t.keySize }}, encoding: PKCS8, rotationPolicy: Always}
+  usages: [server auth, digital signature, key encipherment]
+  dnsNames:
+    - {{ $name }}-dashboards
+    - {{ $name }}-dashboards.{{ $ns }}.svc
+    - {{ $name }}-dashboards.{{ $ns }}.svc.cluster.local
+    - localhost
+  ipAddresses: [127.0.0.1]
+  issuerRef: {kind: {{ $t.issuerKind }}, name: {{ $t.issuer }}}
+{{- end }}

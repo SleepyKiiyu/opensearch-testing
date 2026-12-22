@@ -11,14 +11,15 @@ check() { local name="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else
 secret() { "${K[@]}" -n "$1" get secret "$2" -o "jsonpath={.data.$3}" | base64 -d; }
 
 CA=$(ca_file)
-ADMIN_PW=$(secret opensearch opensearch-admin-credentials password)
-DASH_PW=$(secret opensearch opensearch-dashboards-credentials password)
+ADMIN_PW=$(secret "$NS" "$NAME-admin-credentials" password)
+DASH_PW=$(secret "$NS" "$NAME-dashboards-credentials" password)
 ALICE_PW=$(secret ldap openldap-bootstrap alice)
 BOB_PW=$(secret ldap openldap-bootstrap bob)
-APP_PW=$(vault kv get -field=password secret/opensearch/app-writer)
+APP_PW=$(vault kv get -field=password "secret/$VPATH/app-writer")
 
-pf opensearch svc/opensearch 9200:9200
-pf opensearch svc/opensearch-dashboards 5601:5601
+echo "Environment: $LAB_ENV ($NAME in namespace $NS)"
+pf "$NS" "svc/$NAME" 9200:9200
+pf "$NS" "svc/$NAME-dashboards" 5601:5601
 OS=https://localhost:9200
 # code <user:pass> <method> <path> [body] -> HTTP status code
 code() { curl -s -o /dev/null -w '%{http_code}' --cacert "$CA" -u "$1" -X "$2" "$OS$3" \

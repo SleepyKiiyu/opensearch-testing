@@ -6,6 +6,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$ROOT/.work"
 mkdir -p "$WORK"
 
+# Environment: LAB_ENV (set by `make ... ENV=x`) or "environment:" in the chart values.
+VALUES="$ROOT/charts/opensearch-env/values.yaml"
+LAB_ENV="${LAB_ENV:-$(awk '/^environment:/{print $2}' "$VALUES")}"
+NS="${NS:-$(awk '/^namespace:/{print $2}' "$VALUES")}"
+NAME="$LAB_ENV-opensearch"            # cluster / service / secret prefix
+VPATH="$LAB_ENV/opensearch"           # Vault path prefix (under secret/)
+
 PF_PIDS=()
 # pf <namespace> <svc/name> <local:remote> -- background port-forward, cleaned up on exit
 pf() {
@@ -26,6 +33,6 @@ vault() { "${K[@]}" -n vault exec -i vault-0 -- env VAULT_TOKEN=root vault "$@";
 
 # CA bundle for clients outside the cluster
 ca_file() {
-  "${K[@]}" -n opensearch get secret opensearch-http-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > "$WORK/ca.crt"
+  "${K[@]}" -n "$NS" get secret "$NAME-http-tls" -o jsonpath='{.data.ca\.crt}' | base64 -d > "$WORK/ca.crt"
   echo "$WORK/ca.crt"
 }

@@ -4,10 +4,10 @@ A small, self-contained **OpenSearch test lab on Rancher Desktop**:
 
 | Concern | Tool | Where |
 |---|---|---|
-| OpenSearch 3.10.0 (3 nodes) + Dashboards | [opensearch-k8s-operator](https://github.com/opensearch-project/opensearch-k8s-operator) 3.0.14 | `k8s/opensearch/cluster.yaml` |
+| OpenSearch 3.10.0 (3 nodes) + Dashboards, one per **environment** | [opensearch-k8s-operator](https://github.com/opensearch-project/opensearch-k8s-operator) 3.0.14, deployed with the local Helm chart `charts/opensearch-env` | `charts/opensearch-env/values.yaml` |
 | Users, roles, role mappings, index template, index, ISM policy | Terraform (`opensearch-project/opensearch` provider) | `terraform/` |
 | LDAP authentication + group-based authorization | OpenLDAP (`osixia/openldap:1.5.0`) | `k8s/ldap/` |
-| TLS (transport, HTTP, admin client cert, Dashboards) | cert-manager v1.22 | `k8s/cert-manager/`, `k8s/opensearch/certificates.yaml` |
+| TLS (transport, HTTP, admin client cert, Dashboards) | cert-manager v1.22 | `k8s/cert-manager/`, `charts/opensearch-env/templates/certificates.yaml` |
 | Secrets | HashiCorp Vault (dev mode) + External Secrets Operator 3.0 | `k8s/vault/`, `k8s/external-secrets/`, `*/externalsecrets.yaml` |
 
 It is deliberately as simple as possible. Everything is plain YAML, Helm and a Makefile, with no GitOps and no ingress. **It is not production-grade.** See [Lab shortcuts](#lab-shortcuts-vs-production).
@@ -19,23 +19,24 @@ It is deliberately as simple as possible. Everything is plain YAML, Helm and a M
 ## Architecture
 
 ```
-                      ┌──────────────── Vault (dev, ns vault) ───────────────┐
-                      │ secret/opensearch/{admin,dashboards,app-writer}      │
-                      │ secret/ldap/{admin,bind,users}                       │
-                      └───────▲───────────────────────────────▲──────────────┘
-          Kubernetes auth     │                               │  VAULT_TOKEN (port-forward :8200)
-        (role external-secrets)                               │
-            ┌─────────────────┴───────────┐           ┌───────┴───────────┐
-            │ External Secrets Operator   │           │ Terraform         │
-            │ ClusterSecretStore "vault"  │           │ (roles, mappings, │
-            └──────┬───────────────┬──────┘           │  users, ISM, ...) │
-   K8s Secrets     │               │                  └───────┬───────────┘
-   ns ldap         ▼               ▼  ns opensearch           │ REST :9200 (port-forward, TLS)
-         ┌──────────────┐   ┌───────────────────────────────────────────────┐
-         │ OpenLDAP     │◄──│ OpenSearchCluster "opensearch" (operator)     │
-         │ dc=lab,      │389│  opensearch-nodes-{0,1,2}  (cluster_manager,  │
-         │ dc=local     │   │  data)  + opensearch-dashboards               │
-         └──────────────┘   └───────────────▲───────────────────────────────┘
+                      ┌──────────────── Vault (dev, ns vault) ─────────────────┐
+                      │ secret/main/opensearch/{admin,dashboards,app-writer}   │
+                      │ secret/ldap/{admin,bind,users}   (shared)              │
+                      └───────▲────────────────────────────────────────▲───────┘
+       Kubernetes auth        │                                        │  VAULT_TOKEN (port-forward :8200)
+   (role external-secrets)    │                                        │
+            ┌─────────────────┴───────────┐                    ┌───────┴───────────┐
+            │ External Secrets Operator   │                    │ Terraform         │
+            │ ClusterSecretStore "vault"  │                    │ (roles, mappings, │
+            └──────┬───────────────┬──────┘                    │  users, ISM, ...) │
+   K8s Secrets     │               │                           └───────┬───────────┘
+   ns ldap         ▼               ▼  ns opensearch                    │ REST :9200 (port-forward, TLS)
+         ┌──────────────┐   ┌──────────────────────────────────────────────────┐
+         │ OpenLDAP     │◄──│ OpenSearchCluster "main-opensearch" (operator)   │
+         │ dc=lab,      │389│  main-opensearch-nodes-{0,1,2}                   │
+         │ dc=local     │   │  (cluster_manager, data)                         │
+         │              │   │  + main-opensearch-dashboards                    │
+         └──────────────┘   └───────────────▲──────────────────────────────────┘
                                             │ TLS secrets
                              cert-manager: ClusterIssuer lab-ca (self-signed "Lab Root CA")
 ```
@@ -61,7 +62,51 @@ make smoke       # 21 end-to-end checks, must print "ALL CHECKS PASSED"
 `make up` runs, in order: `repos cert-manager vault eso vault-seed ldap operator opensearch wait tf-apply smoke`.
 Every step can be re-run on its own and is idempotent. `make help` lists all targets.
 
+### Environments (`values.yaml`)
+
+Everything that describes the OpenSearch cluster lives in **`charts/opensearch-env/values.yaml`** (versions, node pool, resources, TLS, LDAP, Vault). Its first key is the environment name:
+
+```yaml
+environment: main      # currently the only environment
+namespace: opensearch  # shared by all environments
+```
+
+`environment` prefixes **every Kubernetes resource** of the chart and **every Vault path** of that environment, so environments are fully independent:
+
+| Item | Pattern | `main` |
+|---|---|---|
+| Helm release / OpenSearchCluster / `serviceName` | `<env>-opensearch` | `main-opensearch` |
+| Operator-made pods / services | `<env>-opensearch-nodes-N`, `<env>-opensearch-dashboards`, `<env>-opensearch-discovery` | `main-opensearch-nodes-0` … |
+| Certificates / TLS secrets | `<env>-opensearch-{transport,http,admin,dashboards}`, secrets `…-tls` / `…-admin-cert` | `main-opensearch-http-tls` … |
+| Certificate DNs (`nodesDn`, `adminDn`) | `CN=<env>-opensearch-node,O=lab`, `CN=<env>-opensearch-admin,O=lab` | a node of another environment cannot join (same CA, different DN) |
+| ExternalSecrets / Kubernetes secrets | `<env>-opensearch-{admin-credentials,dashboards-credentials,securityconfig}` | `main-opensearch-admin-credentials` … |
+| Vault paths | `secret/<env>/opensearch/{admin,dashboards,app-writer}` | `secret/main/opensearch/admin` … |
+| Terraform state | workspace `<env>` → `terraform/terraform.tfstate.d/<env>/` | workspace `main` |
+
+**Not** prefixed: the shared infrastructure (cert-manager + `lab-ca`, Vault, ESO, the operator, OpenLDAP and its `secret/ldap/*`). Neither are the objects *inside* a cluster (roles, mappings, `app-writer`, ISM policy, index template): each environment has its own cluster, so they cannot collide.
+
+The Makefile reads `ENV` from `values.yaml`; every environment-related target accepts an override. A second environment is just:
+
+```bash
+make vault-seed opensearch wait tf-apply smoke ENV=dev   # dev-opensearch, secret/dev/opensearch/*, workspace dev
+make forward ENV=dev
+make env-down ENV=dev                                    # remove that environment only
+```
+
+(Each environment needs ~7 GB RAM: 3 × 2 GiB nodes + Dashboards.)
+
+Changing a setting: edit `values.yaml`, then `make opensearch` (= `helm upgrade --install`). The operator rolls the change out.
+
 ### Accessing the lab
+
+There is no ingress: the URLs only work **while a port-forward is running** in a terminal.
+The simplest option is one command that opens all three; each forward reconnects on its own if it drops, and Ctrl-C closes them all:
+
+```bash
+make forward
+```
+
+Or open them one at a time (one terminal each):
 
 | What | Command | URL | Login |
 |---|---|---|---|
@@ -73,13 +118,13 @@ Getting the passwords (all of them live in Vault):
 
 ```bash
 V="kubectl --context rancher-desktop -n vault exec vault-0 -- env VAULT_TOKEN=root vault"
-$V kv get secret/opensearch/admin          # admin
+$V kv get secret/main/opensearch/admin          # admin
 $V kv get secret/ldap/users                # alice, bob
-$V kv get secret/opensearch/app-writer     # Terraform-managed service user
+$V kv get secret/main/opensearch/app-writer     # Terraform-managed service user
 ```
 
 The browser will warn about the certificate unless you trust the lab CA. Extract it with
-`kubectl --context rancher-desktop -n opensearch get secret opensearch-http-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > lab-ca.crt`
+`kubectl --context rancher-desktop -n opensearch get secret main-opensearch-http-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > lab-ca.crt`
 (the scripts also write it to `.work/ca.crt`).
 
 ```bash
@@ -101,29 +146,32 @@ k8s/vault/values.yaml            Vault Helm values (dev mode)
 k8s/external-secrets/            ClusterSecretStore "vault"
 k8s/ldap/externalsecrets.yaml    LDAP server passwords + bootstrap LDIF (rendered from Vault)
 k8s/ldap/openldap.yaml           OpenLDAP Deployment + Service
-k8s/opensearch/certificates.yaml transport / http / admin / dashboards certificates
-k8s/opensearch/externalsecrets.yaml  admin + dashboards credentials, security config (config.yml)
-k8s/opensearch/cluster.yaml      OpenSearchCluster (nodes + Dashboards)
-terraform/                       security objects, ISM policy, index template, index
-scripts/                         vault-seed, terraform wrapper (port-forwards), smoke tests
+charts/opensearch-env/          Helm chart = one OpenSearch environment
+  values.yaml                    ALL OpenSearch settings + "environment" (prefix)
+  templates/_helpers.tpl         <env>-opensearch name, labels, LDAP connection block
+  templates/certificates.yaml    transport / http / admin / dashboards certificates
+  templates/externalsecrets.yaml admin + dashboards credentials, security config (config.yml)
+  templates/cluster.yaml         OpenSearchCluster (nodes + Dashboards)
+terraform/                       security objects, ISM policy, index template, index (workspace = environment)
+scripts/                         vault-seed, terraform wrapper, port-forwards, smoke tests (all environment-aware)
 ```
 
 ### Versions
 
-Pinned in the `Makefile` (charts) and `k8s/opensearch/cluster.yaml` (`general.version`, `dashboards.version`). OpenSearch and Dashboards **must** have the same version.
+Pinned in the `Makefile` (third-party charts) and `charts/opensearch-env/values.yaml` (`opensearch.version`, used for both OpenSearch and Dashboards, which **must** have the same version).
 
 ### OpenSearch cluster (operator)
 
-`k8s/opensearch/cluster.yaml`:
+`charts/opensearch-env/templates/cluster.yaml`, driven by `values.yaml` (examples below use `main`):
 
 - `nodePools[nodes]`: 3 replicas, roles `cluster_manager` + `data`, 1 GB heap, 2 GiB memory, 5 GiB PVC (`local-path`).
 - `security.config`:
-  - `adminSecret`: cert-manager client cert `CN=opensearch-admin,O=lab`. The operator uses it to run `securityadmin`.
+  - `adminSecret`: cert-manager client cert `CN=main-opensearch-admin,O=lab`. The operator uses it to run `securityadmin`.
   - `adminCredentialsSecret`: `admin` username/password (from Vault). **The operator writes the bcrypt hash of this password into the `admin` user.** You never handle hashes.
-  - `securityConfigSecret`: `config.yml` (authc/authz, including LDAP) + `internal_users.yml` (only `admin` and `kibanaserver`; this removes the image's demo users). The operator re-runs the `opensearch-securityconfig-update` job when the secret changes.
+  - `securityConfigSecret`: `config.yml` (authc/authz, including LDAP) + `internal_users.yml` (only `admin` and `kibanaserver`; this removes the image's demo users). The operator re-runs the `main-opensearch-securityconfig-update` job when the secret changes.
 - `dashboards.opensearchCredentialsSecret`: `kibanaserver` password (from Vault). The operator sets its hash the same way.
 
-Changing the cluster: edit the YAML, then `kubectl --context rancher-desktop apply -f k8s/opensearch/cluster.yaml`. The operator does a rolling restart.
+Changing the cluster: edit `values.yaml`, then `make opensearch`. The operator does a rolling restart.
 
 > `kubectl get opensearchcluster` resolves to the **deprecated** `opensearch.opster.io` API group. Use the full name: `kubectl get opensearchclusters.opensearch.org`.
 
@@ -132,21 +180,21 @@ Changing the cluster: edit the YAML, then `kubectl --context rancher-desktop app
 | Certificate | Secret | Subject / SANs | Used for |
 |---|---|---|---|
 | `lab-root-ca` (ns cert-manager) | `lab-root-ca` | `CN=Lab Root CA` | CA behind ClusterIssuer `lab-ca` |
-| `opensearch-transport` | `opensearch-transport-tls` | `CN=opensearch-node,O=lab`, `*.opensearch-nodes…` | node-to-node (port 9300) |
-| `opensearch-http` | `opensearch-http-tls` | `opensearch(.opensearch.svc…)`, `*.opensearch-nodes…`, `localhost`, `127.0.0.1` | REST (9200) |
-| `opensearch-admin` | `opensearch-admin-cert` | `CN=opensearch-admin,O=lab` | super-admin client cert |
-| `opensearch-dashboards` | `opensearch-dashboards-tls` | `opensearch-dashboards…`, `localhost` | Dashboards HTTPS (5601) |
+| `main-opensearch-transport` | `main-opensearch-transport-tls` | `CN=main-opensearch-node,O=lab`, `*.opensearch-nodes…` | node-to-node (port 9300) |
+| `main-opensearch-http` | `main-opensearch-http-tls` | `main-opensearch(.opensearch.svc…)`, `*.opensearch-nodes…`, `localhost`, `127.0.0.1` | REST (9200) |
+| `main-opensearch-admin` | `main-opensearch-admin-cert` | `CN=main-opensearch-admin,O=lab` | super-admin client cert |
+| `main-opensearch-dashboards` | `main-opensearch-dashboards-tls` | `main-opensearch-dashboards…`, `localhost` | Dashboards HTTPS (5601) |
 
 Requirements of the operator, and how this lab meets them:
 - `tls.*.generate: false` + `secret.name`. The secrets contain `tls.crt`, `tls.key` and `ca.crt`, which cert-manager adds automatically for a CA issuer.
 - Keys must be **unencrypted PKCS#8**, hence `privateKey.encoding: PKCS8`.
-- One shared transport cert (`perNode: false`), so `transport.nodesDn` must match its DN: `CN=opensearch-node,O=lab`.
+- One shared transport cert (`perNode: false`), so `transport.nodesDn` must match its DN: `CN=main-opensearch-node,O=lab`.
 - The admin cert DN goes in `tls.http.adminDn`.
 
 Check a certificate:
 ```bash
 kubectl --context rancher-desktop -n opensearch get certificate
-kubectl --context rancher-desktop -n opensearch get secret opensearch-http-tls -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -subject -issuer -ext subjectAltName
+kubectl --context rancher-desktop -n opensearch get secret main-opensearch-http-tls -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -subject -issuer -ext subjectAltName
 ```
 
 Renewal: cert-manager renews before expiry (1 year). The pods read certificates at startup, so restart them after a renewal (or enable `enableHotReload`).
@@ -157,9 +205,9 @@ Renewal: cert-manager renews before expiry (1 year). The pods read certificates 
 
 | Vault path (KV v2, mount `secret`) | Keys | Consumed by |
 |---|---|---|
-| `opensearch/admin` | `username`, `password` | ESO → `opensearch-admin-credentials`; Terraform provider login |
-| `opensearch/dashboards` | `username`, `password` | ESO → `opensearch-dashboards-credentials` |
-| `opensearch/app-writer` | `username`, `password` | Terraform → `opensearch_user.app_writer` |
+| `main/opensearch/admin` | `username`, `password` | ESO → `main-opensearch-admin-credentials`; Terraform provider login |
+| `main/opensearch/dashboards` | `username`, `password` | ESO → `main-opensearch-dashboards-credentials` |
+| `main/opensearch/app-writer` | `username`, `password` | Terraform → `opensearch_user.app_writer` |
 | `ldap/admin` | `dn`, `password` | ESO → `openldap-env` (LDAP admin/config password) |
 | `ldap/bind` | `dn`, `password` | ESO → `openldap-env` + the bind password inside `config.yml` |
 | `ldap/users` | `alice`, `bob` | ESO → `openldap-bootstrap` (LDIF) |
@@ -185,7 +233,7 @@ $V kv patch secret/ldap/users bob=NewPassw0rd
 # ESO updates the LDIF secret within 1 min; LDAP bootstraps only on first start:
 kubectl --context rancher-desktop -n ldap rollout restart deploy/openldap
 ```
-Admin and Dashboards passwords rotate the same way (`kv patch secret/opensearch/admin password=...`). The operator then re-applies the security config with the new hash.
+Admin and Dashboards passwords rotate the same way (`kv patch secret/main/opensearch/admin password=...`). The operator then re-applies the security config with the new hash.
 
 ### LDAP connection
 
@@ -202,7 +250,7 @@ Admin and Dashboards passwords rotate the same way (`kv patch secret/opensearch/
 
 The directory has **no persistence**. Every pod start bootstraps it from the LDIF in secret `openldap-bootstrap`, which ESO renders from `k8s/ldap/externalsecrets.yaml`. To add a user or group, edit that LDIF (and add a password in Vault), apply it, then `kubectl rollout restart deploy/openldap -n ldap`.
 
-**How OpenSearch uses LDAP** (`config.yml` in `k8s/opensearch/externalsecrets.yaml`):
+**How OpenSearch uses LDAP** (`config.yml` in `charts/opensearch-env/templates/externalsecrets.yaml`, LDAP settings under `ldap:` in `values.yaml`):
 
 ```yaml
 authc:
@@ -245,12 +293,12 @@ curl --cacert .work/ca.crt -u 'bob:<password>' https://localhost:9200/_plugins/_
 ```
 
 Troubleshooting LDAP login: check the node logs for `LDAP` / `Authentication finally failed`:
-`kubectl --context rancher-desktop -n opensearch logs opensearch-nodes-0 | grep -i ldap`.
-After changing `config.yml`, check that the `opensearch-securityconfig-update` job completed.
+`kubectl --context rancher-desktop -n opensearch logs main-opensearch-nodes-0 | grep -i ldap`.
+After changing `config.yml`, check that the `main-opensearch-securityconfig-update` job completed.
 
 ### Terraform (security objects, ISM, templates)
 
-Run Terraform through `make tf-plan` / `make tf-apply` / `make tf-destroy`. `scripts/tf.sh` does three things: it port-forwards Vault (:8200) and OpenSearch (:9200), extracts the lab CA to `.work/ca.crt`, and sets `VAULT_TOKEN`. State is local: `terraform/terraform.tfstate`.
+Run Terraform through `make tf-plan` / `make tf-apply` / `make tf-destroy`. `scripts/tf.sh` does three things: it port-forwards Vault (:8200) and OpenSearch (:9200), extracts the lab CA to `.work/ca.crt`, and sets `VAULT_TOKEN`. It also selects the **Terraform workspace named after the environment**. `terraform.workspace` drives the Vault paths (`secret/<env>/opensearch/...`), and state is local per environment: `terraform/terraform.tfstate.d/<env>/terraform.tfstate`.
 
 | Resource | Name | What |
 |---|---|---|
@@ -298,6 +346,8 @@ https://localhost:5601 after `make dashboards`. Log in with an LDAP user:
 make status                 # pods, cluster, certificates, external secrets
 make vault-restore          # after a Vault pod / Rancher Desktop restart
 make tf-plan / tf-apply
+make opensearch             # apply values.yaml changes (helm upgrade)
+make env-down ENV=x         # remove one environment
 make down                   # remove everything from the cluster
 ```
 
@@ -307,11 +357,12 @@ After a **Rancher Desktop restart**, the Vault dev pod restarts empty. ESO repor
 
 | Symptom | Cause / fix |
 |---|---|
-| `opensearchclusters.opensearch.opster.io "opensearch" not found` | short name hits the deprecated API group. Use `opensearchclusters.opensearch.org` |
+| `opensearchclusters.opensearch.opster.io "main-opensearch" not found` | short name hits the deprecated API group. Use `opensearchclusters.opensearch.org` |
 | ExternalSecret `SecretSyncedError` | Vault was restarted (dev mode) → `make vault-restore` |
 | OpenLDAP crash, `failed with status 68` | the LDIF was loaded twice. Keep the `subPath` mount in `openldap.yaml` (a secret volume adds a `..data` symlink directory) |
-| LDAP user gets 401 | `make ldap-search`, `ldapwhoami` (see above), then node logs. Check `opensearch-securityconfig` contains the right bind password |
+| LDAP user gets 401 | `make ldap-search`, `ldapwhoami` (see above), then node logs. Check `main-opensearch-securityconfig` contains the right bind password |
 | User authenticates but gets 403 | `authinfo` shows `backend_roles` but no `roles` → missing Terraform role mapping |
+| Terraform reads `secret/default/...` | Terraform ran outside `scripts/tf.sh`, so in workspace `default`. Use `make tf-*` |
 | Terraform: connection refused | run via `make tf-*` (it opens the port-forwards), not plain `terraform` |
 | Vault warning "role does not have an audience" | harmless in the lab |
 | Terraform warning "Deprecated Resource" on `data.vault_kv_secret_v2.app_writer` | intentional. `opensearch_user.password` cannot take an ephemeral value |
