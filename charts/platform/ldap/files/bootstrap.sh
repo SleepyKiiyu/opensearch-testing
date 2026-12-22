@@ -23,8 +23,11 @@ else
 fi
 
 # 2. security (dynamic settings) ---------------------------------------------------
+# NOTE: no nsslapd-minssf: it also applies to the local LDAPI socket used by the container's
+# startup/healthcheck (lower SSF) and would break restarts. Encryption is enforced instead by
+# secure binds + LDAPS-only Services + NetworkPolicies.
 dsc config replace nsslapd-require-secure-binds=on nsslapd-allow-anonymous-access=rootdse \
-  nsslapd-minssf=128 nsslapd-minssf-exclude-rootdse=on >/dev/null && log "secure binds only, no anonymous reads, min SSF 128"
+  >/dev/null && log "secure binds only, no anonymous reads"
 current=$(dsc security get 2>/dev/null | awk -F': ' 'tolower($1)=="sslversionmin"{print $2}')
 if [ "$current" != "$TLS_MIN" ]; then
   dsc security set --tls-protocol-min "$TLS_MIN" >/dev/null

@@ -90,7 +90,7 @@ spec:
         - name: config
           configMap: {name: ldap-bootstrap}
         - name: secrets
-          secret: {secretName: ldap-passwords}
+          secret: {secretName: ldap-passwords, defaultMode: 0400}
         - name: ca
           configMap: {name: sandbox-ca}
         - name: tmp
