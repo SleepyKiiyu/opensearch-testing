@@ -19,11 +19,15 @@ persistence:
   size: 5Gi
 
 service:
+  # clusterIP "" = normal virtual IP. The chart default (None = headless) resolves to the
+  # pod IP, so port 22 would not be mapped to the container's 2222.
   http:
     type: ClusterIP
+    clusterIP: ""
     port: 3000
   ssh:
     type: ClusterIP
+    clusterIP: ""
     port: 22                        # Argo CD clones over SSH with a read-only deploy key
 
 gitea:
