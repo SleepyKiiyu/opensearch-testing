@@ -25,6 +25,8 @@ seaweedfs:
     tlsSecret: seaweedfs-s3-tls     # our certificate (lab CA) for the S3 API
   allInOne:
     enabled: true
+    annotations:                      # identities/certificate changes -> restart (Reloader)
+      secret.reloader.stakater.com/reload: seaweedfs-s3-config,seaweedfs-s3-tls
     s3:
       enabled: true
       enableAuth: true

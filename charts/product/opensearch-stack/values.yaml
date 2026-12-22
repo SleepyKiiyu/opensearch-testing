@@ -68,6 +68,10 @@ opensearch-cluster:
           settings:
             bucket: "opensearch-{{ .Values.global.environment }}-snapshots"
             base_path: "{{ .Release.Name }}"
+            # Async operations (deletes...) default to the AWS CRT client, which has its own native
+            # TLS stack (ignores the JVM truststore) and fails against SeaweedFS ("bad record MAC").
+            # "netty" uses the JVM TLS stack + our truststore.
+            s3_async_client_type: netty
       additionalVolumes:
         - name: sandbox-ca             # lab root CA (trust-manager ConfigMap): LDAPS + S3 trust
           path: /usr/share/opensearch/config/sandbox-ca
