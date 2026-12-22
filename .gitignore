@@ -1,0 +1,3 @@
+.work/
+terraform/.terraform/
+terraform/*.tfstate*
