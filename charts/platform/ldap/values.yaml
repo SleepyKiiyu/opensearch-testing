@@ -1,0 +1,37 @@
+global:
+  domain: sandbox.home.arpa
+
+# 389 Directory Server - https://www.port389.org/docs/389ds/documentation.html
+# Image tags are not versioned upstream ("latest", "c9s"): pinned by digest.
+# c9s = CentOS Stream 9 build, 389-ds-base 2.6.1 (the "latest" tag is an older Fedora 39 build).
+image: quay.io/389ds/dirsrv:c9s@sha256:40b6cd8370de9ed2856262c5f8a675aeb84c17cf9f7f6957fe7cc8d88988004a
+
+replicas: 1            # multi-supplier replication = production step (docs/ldap.md)
+storage: 2Gi
+memoryPercentage: 25   # DS_MEMORY_PERCENTAGE: cache autotuning (% of the container memory limit)
+resources:
+  requests: {cpu: 50m, memory: 256Mi}
+  limits: {memory: 512Mi}
+
+# ---------------------------------------------------------------------------
+# Directory content (applied by the bootstrap Job after every sync, idempotent).
+# Same layout as FreeIPA, so switching to a real FreeIPA only changes hosts/bind DN.
+# Passwords: Vault secret/platform/ldap/* (users: platform/ldap/users, sysaccounts: platform/ldap/bind-<name>)
+# ---------------------------------------------------------------------------
+directory:
+  suffix: dc=sandbox,dc=home,dc=arpa
+  tlsMinVersion: TLS1.3
+  users:
+    alice: {givenName: Alice, sn: Admin,  mail: alice@sandbox.home.arpa}   # admin of everything
+    bob:   {givenName: Bob,   sn: Reader, mail: bob@sandbox.home.arpa}     # read-only everywhere
+    carol: {givenName: Carol, sn: Nobody, mail: carol@sandbox.home.arpa}   # valid user, no group (negative tests)
+  groups:
+    opensearch-admins:   [alice]   # OpenSearch all_access
+    opensearch-readonly: [bob]     # OpenSearch read on every index + Dashboards read-only mode
+    vault-admins:        [alice]
+    argocd-admins:       [alice]
+    argocd-readonly:     [bob]
+    grafana-admins:      [alice]
+    grafana-viewers:     [bob]
+  # Service (bind) accounts under cn=sysaccounts,cn=etc - one per consumer (least privilege)
+  sysaccounts: [opensearch, grafana, argocd, vault]

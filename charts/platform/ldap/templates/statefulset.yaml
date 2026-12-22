@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ldap
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: {app.kubernetes.io/name: ldap}
+  ports:
+    - {name: ldaps, port: 636, targetPort: ldaps}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ldap-headless
+  namespace: {{ .Release.Namespace }}
+spec:
+  clusterIP: None
+  selector: {app.kubernetes.io/name: ldap}
+  ports:
+    - {name: ldaps, port: 636, targetPort: ldaps}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ldap
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    secret.reloader.stakater.com/reload: ldap-tls     # restart on certificate renewal
+spec:
+  serviceName: ldap-headless
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: ldap}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ldap}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 389
+        runAsGroup: 389
+        fsGroup: 389
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: dirsrv
+          image: {{ .Values.image }}
+          env:
+            - name: DS_DM_PASSWORD
+              valueFrom: {secretKeyRef: {name: ldap-passwords, key: dm}}
+            - {name: DS_SUFFIX_NAME, value: {{ .Values.directory.suffix | quote }}}
+            - {name: DS_MEMORY_PERCENTAGE, value: {{ .Values.memoryPercentage | quote }}}
+          ports:
+            - {name: ldaps, containerPort: 3636}
+          readinessProbe:
+            exec: {command: [/usr/libexec/dirsrv/dscontainer, -H]}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 10
+          livenessProbe:
+            exec: {command: [/usr/libexec/dirsrv/dscontainer, -H]}
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+          resources: {{ toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tls, mountPath: /data/tls, readOnly: true}
+      volumes:
+        - name: tls                     # PEM files in the layout dscontainer expects
+          secret:
+            secretName: ldap-tls
+            items:
+              - {key: tls.key, path: server.key}
+              - {key: tls.crt, path: server.crt}
+              - {key: ca.crt, path: ca/ca.crt}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ .Values.storage }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ldap
+  namespace: {{ .Release.Namespace }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: ldap}

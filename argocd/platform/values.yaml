@@ -75,7 +75,7 @@ components:
     namespace: kube-system    # Rancher Desktop's bundled Traefik lives here
     path: charts/platform/traefik-config
   ldap:
-    enabled: false
+    enabled: true
     wave: -4
     namespace: ldap
     podSecurity: restricted

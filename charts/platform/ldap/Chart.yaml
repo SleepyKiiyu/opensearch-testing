@@ -1,0 +1,10 @@
+apiVersion: v2
+name: ldap
+description: 389 Directory Server (the LDAP engine of FreeIPA/RHDS) with a FreeIPA-style tree for sandbox.home.arpa, LDAPS only, passwords from Vault
+type: application
+version: 1.0.0
+appVersion: "2.6.1"
+dependencies:
+  - name: lib
+    version: 1.0.0
+    repository: file://../../lib
