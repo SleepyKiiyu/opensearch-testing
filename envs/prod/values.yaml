@@ -4,6 +4,9 @@
 # 3 data/ingest nodes + 2 Dashboards replicas. Sizes are lab-sized: see docs/opensearch.md
 # "Sizing" for real production numbers.
 # =============================================================================================
+global:
+  restartedAt: "never"        # change (e.g. a date) + commit + make push = rolling restart of the nodes
+
 opensearch-cluster:
   cluster:
     nodePools:

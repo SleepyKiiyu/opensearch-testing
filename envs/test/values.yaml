@@ -3,6 +3,9 @@
 # Topology: 3 nodes with every role (cluster_manager + data + ingest). Cheap, still HA:
 # quorum of 3 cluster-manager-eligible nodes, 1 replica per shard.
 # =============================================================================================
+global:
+  restartedAt: "never"        # change (e.g. a date) + commit + make push = rolling restart of the nodes
+
 opensearch-cluster:
   cluster:
     nodePools:

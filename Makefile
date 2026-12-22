@@ -6,7 +6,7 @@ ENV  ?= test
 NS   := opensearch-$(ENV)
 export KCTX ENV
 
-.PHONY: help bootstrap push status apps resync argocd-password vault-init vault-unseal vault-status \
+.PHONY: help bootstrap push status apps resync os-api os-health os-curl restore-drill argocd-password vault-init vault-unseal vault-status \
         os-api os-shell os-health dashboards-restart rolling-restart helm-deps lint
 
 help: ## Show targets
@@ -43,6 +43,28 @@ vault-status: ## Seal status + Raft peers
 
 vault-root-token: ## Print the root token (break-glass only)
 	@python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/.config/opensearch-lab/vault-init.json")))["root_token"])'
+
+# ---------------------------------------------------------------- OpenSearch operations (ENV=test|prod)
+os-api: ## Port-forward the OpenSearch REST API of ENV to localhost:9200
+	bootstrap/scripts/os.sh api $(ENV)
+
+os-health: ## Cluster health, nodes and non-started shards of ENV
+	bootstrap/scripts/os.sh health $(ENV)
+
+os-curl: ## Call the REST API of ENV as admin: make os-curl ENV=test P=/_cat/indices?v
+	bootstrap/scripts/os.sh curl $(ENV) '$(P)'
+
+restore-drill: ## Snapshot -> delete -> restore -> verify on ENV
+	bootstrap/scripts/os.sh restore-drill $(ENV)
+
+rolling-restart: ## GitOps rolling restart of ENV: sets global.restartedAt in envs/ENV/values.yaml, commits, pushes
+	sed -i 's/^  restartedAt: .*/  restartedAt: "$(shell date -u +%Y-%m-%dT%H:%M:%SZ)"        # change + commit + make push = rolling restart of the nodes/' envs/$(ENV)/values.yaml
+	git add envs/$(ENV)/values.yaml && git commit -q -m "ops: rolling restart of $(ENV)" && bootstrap/scripts/push.sh
+	@echo "Watch: kubectl -n $(NS) get events --field-selector involvedObject.name=$(ENV)-opensearch -w"
+
+dashboards-restart: ## Restart OpenSearch Dashboards of ENV
+	$(K) -n $(NS) rollout restart deploy/$(ENV)-opensearch-dashboards
+	$(K) -n $(NS) rollout status deploy/$(ENV)-opensearch-dashboards --timeout=300s
 
 helm-deps: ## Build Helm dependencies of every local chart (for local helm template/lint)
 	@for c in charts/lib charts/platform/* charts/product/*; do [ -f $$c/Chart.yaml ] && helm dependency build $$c >/dev/null && echo "deps ok: $$c"; done; true

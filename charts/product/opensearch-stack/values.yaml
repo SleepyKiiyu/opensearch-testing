@@ -11,6 +11,9 @@ environment: ""
 global:
   domain: sandbox.home.arpa
   environment: ""                                          # = environment (set by the Application)
+  # Rolling restart trigger (GitOps): change this value in envs/<env>/values.yaml, commit, push.
+  # It is a pod annotation: the operator restarts the nodes ONE AT A TIME, waiting for green.
+  restartedAt: "never"
   snapshotEndpoint: seaweedfs-all-in-one.seaweedfs.svc:9443  # S3 API (HTTPS) for snapshots
 
 # ---------------------------------------------------------------------------------------------
@@ -129,6 +132,8 @@ opensearch-cluster:
 
     # --- defaults merged into every node pool (lab patch) -------------------------------------
     nodePoolDefaults:
+      annotations:
+        lab/restarted-at: "{{ .Values.global.restartedAt }}"
       pdb:
         enable: true
         maxUnavailable: 1               # voluntary disruptions (drain, upgrade): one node at a time
