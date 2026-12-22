@@ -1,0 +1,187 @@
+# Passed by the platform Application (argocd/root/values.yaml)
+global:
+  domain: sandbox.home.arpa
+  environments: [test, prod]
+
+# ---------------------------------------------------------------------------
+# Vault configuration applied by the "vault-config" Job after every sync (GitOps).
+# The Job logs in with Kubernetes auth (role vault-config); the root token is only
+# used once by `make vault-init`. See docs/vault.md.
+# ---------------------------------------------------------------------------
+config:
+  image: hashicorp/vault:2.2.2
+
+  # Policies (name -> HCL). "{env}" lines are expanded for every environment.
+  policies:
+    admin: |
+      # Humans in LDAP group vault-admins
+      path "*" { capabilities = ["create", "read", "update", "patch", "delete", "list", "sudo"] }
+    vault-snapshot: |
+      path "sys/storage/raft/snapshot" { capabilities = ["read"] }
+    eso-ldap: |
+      path "secret/data/platform/ldap/*" { capabilities = ["read"] }
+    eso-monitoring: |
+      path "secret/data/platform/monitoring/*"   { capabilities = ["read"] }
+      path "secret/data/platform/ldap/bind-grafana" { capabilities = ["read"] }
+    eso-traefik: |
+      path "secret/data/platform/monitoring/basic-auth" { capabilities = ["read"] }
+    eso-seaweedfs: |
+      path "secret/data/platform/seaweedfs/*" { capabilities = ["read"] }
+      path "secret/data/+/opensearch/s3-snapshots" { capabilities = ["read"] }
+    eso-argocd: |
+      path "secret/data/platform/ldap/bind-argocd" { capabilities = ["read"] }
+    eso-opensearch-{env}: |
+      path "secret/data/{env}/*" { capabilities = ["read"] }
+      path "secret/data/platform/ldap/bind-opensearch" { capabilities = ["read"] }
+      path "secret/data/platform/ldap/users" { capabilities = ["read"] }   # test Job (LDAP test users)
+
+  # Kubernetes auth roles: <role> = ServiceAccount <sa> in namespace <namespace> gets <policies>.
+  roles:
+    - {name: vault-snapshot, namespace: vault, sa: vault-snapshot, policies: [vault-snapshot]}
+    - {name: ldap, namespace: ldap, sa: vault-auth, policies: [eso-ldap]}
+    - {name: monitoring, namespace: monitoring, sa: vault-auth, policies: [eso-monitoring]}
+    - {name: traefik, namespace: kube-system, sa: vault-auth, policies: [eso-traefik]}
+    - {name: seaweedfs, namespace: seaweedfs, sa: vault-auth, policies: [eso-seaweedfs]}
+    - {name: argocd, namespace: argocd, sa: vault-auth, policies: [eso-argocd]}
+    - {name: "opensearch-{env}", namespace: "opensearch-{env}", sa: vault-auth, policies: ["eso-opensearch-{env}"]}
+
+  # Secrets created ONLY IF MISSING (never overwritten: a reinstall keeps every password).
+  # value: "random:N" = N random alphanumeric characters, anything else = literal.
+  secrets:
+    platform/ldap/directory-manager: {password: "random:32"}
+    platform/ldap/bind-opensearch:   {dn: "uid=opensearch,cn=sysaccounts,cn=etc,dc=sandbox,dc=home,dc=arpa", password: "random:32"}
+    platform/ldap/bind-grafana:      {dn: "uid=grafana,cn=sysaccounts,cn=etc,dc=sandbox,dc=home,dc=arpa", password: "random:32"}
+    platform/ldap/bind-argocd:       {dn: "uid=argocd,cn=sysaccounts,cn=etc,dc=sandbox,dc=home,dc=arpa", password: "random:32"}
+    platform/ldap/bind-vault:        {dn: "uid=vault,cn=sysaccounts,cn=etc,dc=sandbox,dc=home,dc=arpa", password: "random:32"}
+    platform/ldap/users:             {alice: "random:20", bob: "random:20", carol: "random:20"}
+    platform/monitoring/grafana-admin: {username: admin, password: "random:32"}
+    platform/monitoring/basic-auth:  {username: ops, password: "random:24"}
+    platform/seaweedfs/s3-admin:     {accessKey: "random:20", secretKey: "random:40"}
+    "{env}/opensearch/admin":        {username: admin, password: "random:32"}
+    "{env}/opensearch/kibanaserver": {username: kibanaserver, password: "random:32"}
+    "{env}/opensearch/dashboards-cookie": {password: "random:48"}
+    "{env}/opensearch/app-writer":   {username: app-writer, password: "random:32"}
+    "{env}/opensearch/monitoring":   {username: monitoring, password: "random:32"}
+    "{env}/opensearch/s3-snapshots": {accessKey: "random:20", secretKey: "random:40"}
+
+  # Human login: LDAP group -> Vault policy
+  ldap:
+    enabled: true
+    url: ldaps://ldap.ldap.svc.cluster.local:636
+    bindSecret: platform/ldap/bind-vault
+    userdn: cn=users,cn=accounts,dc=sandbox,dc=home,dc=arpa
+    userattr: uid
+    groupdn: cn=groups,cn=accounts,dc=sandbox,dc=home,dc=arpa
+    groupfilter: "(&(objectClass=groupOfNames)(member={{.UserDN}}))"
+    groupattr: cn
+    groups:
+      vault-admins: [admin]
+
+# Raft snapshots (backup of ALL Vault data) to a PVC
+snapshot:
+  enabled: true
+  schedule: "15 2 * * *"
+  keep: 7
+  size: 1Gi
+
+# ---------------------------------------------------------------------------
+# Upstream chart hashicorp/vault - https://developer.hashicorp.com/vault/docs/platform/k8s/helm
+# ---------------------------------------------------------------------------
+vault:
+  global:
+    tlsDisable: false                   # HTTPS everywhere (API + Raft cluster port)
+    serverTelemetry:
+      prometheusOperator: true
+  injector:
+    enabled: false                      # secrets reach pods through External Secrets instead
+  csi:
+    enabled: false
+  ui:
+    enabled: true
+  serverTelemetry:
+    serviceMonitor:
+      enabled: true
+  server:
+    logFormat: json
+    logLevel: info
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 512Mi}
+    # Single-node lab: prefer spreading, do not block (default is a hard anti-affinity).
+    affinity: |
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: vault
+                  component: server
+              topologyKey: kubernetes.io/hostname
+    extraEnvironmentVars:
+      VAULT_CACERT: /vault/userconfig/vault-tls/ca.crt
+      VAULT_TLS_SERVER_NAME: vault.vault.svc
+    volumes:
+      - name: vault-tls
+        secret:
+          secretName: vault-tls
+    volumeMounts:
+      - name: vault-tls
+        mountPath: /vault/userconfig/vault-tls
+        readOnly: true
+    # Sealed/uninitialised pods are alive (do not restart them), just not Ready.
+    livenessProbe:
+      enabled: true
+      path: "/v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204"
+      initialDelaySeconds: 60
+    dataStorage:
+      enabled: true
+      size: 2Gi
+    auditStorage:
+      enabled: false                    # audit log goes to stdout (collected with the pod logs)
+    ha:
+      enabled: true
+      replicas: 3
+      raft:
+        enabled: true
+        setNodeId: true
+        config: |
+          ui = true
+          cluster_name = "sandbox"
+
+          listener "tcp" {
+            address         = "[::]:8200"
+            cluster_address = "[::]:8201"
+            tls_cert_file   = "/vault/userconfig/vault-tls/tls.crt"
+            tls_key_file    = "/vault/userconfig/vault-tls/tls.key"
+            tls_min_version = "tls13"
+            telemetry {
+              unauthenticated_metrics_access = true   # Prometheus scrapes /v1/sys/metrics
+            }
+          }
+
+          storage "raft" {
+            path = "/vault/data"
+            retry_join {
+              leader_api_addr         = "https://vault-0.vault-internal:8200"
+              leader_ca_cert_file     = "/vault/userconfig/vault-tls/ca.crt"
+              leader_tls_servername   = "vault-0.vault-internal"
+            }
+            retry_join {
+              leader_api_addr         = "https://vault-1.vault-internal:8200"
+              leader_ca_cert_file     = "/vault/userconfig/vault-tls/ca.crt"
+              leader_tls_servername   = "vault-1.vault-internal"
+            }
+            retry_join {
+              leader_api_addr         = "https://vault-2.vault-internal:8200"
+              leader_ca_cert_file     = "/vault/userconfig/vault-tls/ca.crt"
+              leader_tls_servername   = "vault-2.vault-internal"
+            }
+          }
+
+          service_registration "kubernetes" {}
+
+          telemetry {
+            prometheus_retention_time = "30s"
+            disable_hostname          = true
+          }

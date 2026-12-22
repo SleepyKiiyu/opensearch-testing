@@ -1,0 +1,12 @@
+apiVersion: v2
+name: vault
+description: HashiCorp Vault HA (Raft, 3 replicas, TLS 1.3) + GitOps configuration Job (auth, policies, roles, secret seeding) + Raft snapshots
+type: application
+version: 1.0.0
+dependencies:
+  - name: vault
+    version: 0.35.0
+    repository: https://helm.releases.hashicorp.com
+  - name: lib
+    version: 1.0.0
+    repository: file://../../lib

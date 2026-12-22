@@ -28,6 +28,19 @@ status: apps ## Applications + pods that are not Running/Completed
 argocd-password: ## Initial Argo CD admin password (break-glass account)
 	@$(K) -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 
+# ---------------------------------------------------------------- Vault
+vault-init: ## One-time: init + unseal Vault, create the GitOps bootstrap role
+	bootstrap/scripts/vault-init.sh
+
+vault-unseal: ## Unseal every sealed Vault pod (after a pod / Rancher Desktop restart)
+	bootstrap/scripts/vault-unseal.sh
+
+vault-status: ## Seal status + Raft peers
+	@for p in vault-0 vault-1 vault-2; do printf "%s: " $$p; $(K) -n vault exec $$p -c vault -- vault status -format=json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print("initialized=%s sealed=%s ha_mode=%s" % (d["initialized"],d["sealed"],d.get("ha_mode")))' || echo unreachable; done
+
+vault-root-token: ## Print the root token (break-glass only)
+	@python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/.config/opensearch-lab/vault-init.json")))["root_token"])'
+
 helm-deps: ## Build Helm dependencies of every local chart (for local helm template/lint)
 	@for c in charts/lib charts/platform/* charts/product/*; do [ -f $$c/Chart.yaml ] && helm dependency build $$c >/dev/null && echo "deps ok: $$c"; done; true
 

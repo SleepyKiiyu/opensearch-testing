@@ -1,0 +1,75 @@
+{{- if .Values.snapshot.enabled }}
+# Daily Raft snapshot = full backup of Vault (restore: vault operator raft snapshot restore).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-snapshot
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vault-snapshots
+  namespace: {{ .Release.Namespace }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.snapshot.size }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vault-snapshot
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ .Values.snapshot.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: vault-snapshot
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            fsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: snapshot
+              image: {{ .Values.config.image }}
+              env:
+                - {name: VAULT_ADDR, value: "https://vault-active.vault.svc:8200"}
+                - {name: VAULT_CACERT, value: /ca/ca.crt}
+                - {name: HOME, value: /tmp}
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  export VAULT_TOKEN=$(vault write -field=token auth/kubernetes/login role=vault-snapshot jwt="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)")
+                  f=/backup/vault-$(date +%Y%m%d-%H%M%S).snap
+                  vault operator raft snapshot save "$f"
+                  echo "saved $f ($(wc -c < "$f") bytes)"
+                  ls -1t /backup/vault-*.snap | tail -n +{{ add .Values.snapshot.keep 1 }} | xargs -r rm -f
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 128Mi}
+              volumeMounts:
+                - {name: backup, mountPath: /backup}
+                - {name: ca, mountPath: /ca}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: backup
+              persistentVolumeClaim: {claimName: vault-snapshots}
+            - name: ca
+              configMap: {name: sandbox-ca}
+            - name: tmp
+              emptyDir: {}
+{{- end }}

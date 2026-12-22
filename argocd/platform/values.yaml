@@ -29,6 +29,14 @@ components:
           resources:
             requests: {cpu: 10m, memory: 64Mi}
             limits: {memory: 128Mi}
+          securityContext:            # pod level
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile: {type: RuntimeDefault}
+          containerSecurityContext:   # required by Pod Security "restricted"
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
   cert-manager:
     enabled: true
     wave: -9
@@ -37,7 +45,7 @@ components:
     path: charts/platform/cert-manager
     serverSideApply: true
   vault:
-    enabled: false
+    enabled: true
     wave: -8
     namespace: vault
     podSecurity: restricted
