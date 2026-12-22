@@ -10,6 +10,8 @@ kind: ServiceAccount
 metadata:
   name: vault-auth
   namespace: {{ .ctx.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"   # before any ExternalSecret (they need the store)
 automountServiceAccountToken: false
 ---
 apiVersion: external-secrets.io/v1
@@ -17,6 +19,8 @@ kind: SecretStore
 metadata:
   name: vault
   namespace: {{ .ctx.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
 spec:
   provider:
     vault:
