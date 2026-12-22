@@ -81,12 +81,13 @@ def roles(user):
 
 
 def main():
-    # wait until the cluster answers (the Job may start while a rolling restart is in progress)
-    for _ in range(60):
-        code, d = call("admin", "GET", "/_cluster/health")
-        if code == 200 and d.get("status") in ("green", "yellow"):
+    # The Job can start while the operator is still rolling a restart (yellow while replicas
+    # recover): wait up to 15 minutes for GREEN before testing.
+    for _ in range(90):
+        code, d = call("admin", "GET", "/_cluster/health?wait_for_status=green&timeout=10s")
+        if code == 200 and d.get("status") == "green":
             break
-        time.sleep(10)
+        time.sleep(5)
     check("cluster health is green", code == 200 and d.get("status") == "green", str(d)[:120])
 
     adm_idx, ro_idx = f"tests-admin-{RUN}", f"tests-readable-{RUN}"
