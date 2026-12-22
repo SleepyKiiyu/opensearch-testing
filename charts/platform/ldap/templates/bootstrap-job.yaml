@@ -65,6 +65,8 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 389
+        runAsGroup: 389
+        fsGroup: 389
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: bootstrap
@@ -90,7 +92,7 @@ spec:
         - name: config
           configMap: {name: ldap-bootstrap}
         - name: secrets
-          secret: {secretName: ldap-passwords, defaultMode: 0400}
+          secret: {secretName: ldap-passwords, defaultMode: 0440}   # group-readable (fsGroup 389), not world-readable
         - name: ca
           configMap: {name: sandbox-ca}
         - name: tmp
