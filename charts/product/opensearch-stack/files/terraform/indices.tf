@@ -19,7 +19,8 @@ resource "opensearch_ism_policy" "app_logs" {
         {
           name = "hot"
           actions = [{
-            rollover = { min_size = var.rollover_min_size, min_index_age = var.rollover_min_age }
+            # copy_alias = false is OpenSearch's default, spelled out to avoid a permanent diff
+            rollover = { min_size = var.rollover_min_size, min_index_age = var.rollover_min_age, copy_alias = false }
             retry    = local.ism_retry
           }]
           transitions = [{ state_name = "delete", conditions = { min_index_age = var.retention_app_logs } }]

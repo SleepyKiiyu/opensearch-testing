@@ -47,16 +47,21 @@ def call(user, method, url, body=None, headers=None, base=OS):
         h["Content-Type"] = "application/x-ndjson" if isinstance(body, str) else "application/json"
     h.update(headers or {})
     req = urllib.request.Request(base + url, data=data, method=method, headers=h)
-    try:
-        with urllib.request.urlopen(req, context=CTX, timeout=30) as r:
-            raw = r.read()
-            return r.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw.decode(errors="replace"))
-    except urllib.error.HTTPError as e:
-        raw = e.read()
+    for attempt in range(5):  # transient connection errors (pod restart, rolling upgrade) are retried
         try:
-            return e.code, json.loads(raw)
-        except Exception:
-            return e.code, raw.decode(errors="replace")
+            with urllib.request.urlopen(req, context=CTX, timeout=30) as r:
+                raw = r.read()
+                return r.status, (json.loads(raw) if raw[:1] in (b"{", b"[") else raw.decode(errors="replace"))
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                return e.code, json.loads(raw)
+            except Exception:
+                return e.code, raw.decode(errors="replace")
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+            print(f"      retry {attempt + 1}/5 {method} {url}: {e}", flush=True)
+            time.sleep(5 * (attempt + 1))
+    return 0, "connection failed after 5 attempts"
 
 
 def check(name, ok, detail=""):
