@@ -25,6 +25,10 @@ external-secrets:
     enabled: true
   webhook:
     replicaCount: 2
+    # The webhook shuts itself down if its certificate is not valid "now + lookahead".
+    # Rule: certificate renewBefore (720h) > lookaheadInterval, otherwise a fresh 90-day
+    # certificate already fails the check (default lookahead = 2160h = the whole lifetime).
+    lookaheadInterval: 168h
     podDisruptionBudget: {enabled: true, minAvailable: 1}
     resources:
       requests: {cpu: 10m, memory: 32Mi}
