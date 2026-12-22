@@ -45,6 +45,7 @@ class JsonFormatter(logging.Formatter):
 handler = logging.StreamHandler()
 handler.setFormatter(JsonFormatter())
 logging.basicConfig(level=logging.INFO, handlers=[handler])
+logging.getLogger("opensearch").setLevel(logging.WARNING)   # no log line per HTTP request
 log = logging.getLogger("producer")
 
 SERVICES = ["checkout", "payments", "search", "auth", "catalog"]

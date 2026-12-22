@@ -126,6 +126,9 @@ def main():
     expect("app-writer cannot read other indices", "app-writer", "GET", "/security-auditlog-*/_search", {403})
     expect("app-writer cannot delete the data stream", "app-writer", "DELETE", "/_data_stream/app-logs", {403})
     expect("monitoring reads Prometheus metrics", "monitoring", "GET", "/_prometheus/metrics", {200})
+    code, d = call("admin", "POST", "/app-logs/_count", {"query": {"bool": {
+        "filter": [{"range": {"@timestamp": {"gte": "now-5m"}}}], "must_not": [{"term": {"service": "tests"}}]}}})
+    check("log-producer documents arrived in the last 5 minutes", code == 200 and d.get("count", 0) > 0, str(d)[:120])
 
     print("\n# Lifecycle / snapshots")
     expect("ISM policy app-logs exists", "admin", "GET", "/_plugins/_ism/policies/app-logs", {200})

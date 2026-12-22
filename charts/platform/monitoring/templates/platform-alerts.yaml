@@ -1,0 +1,59 @@
+# Alerting rules for the shared platform. Runbooks: docs/operations.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform
+  namespace: {{ .Release.Namespace }}
+spec:
+  groups:
+    - name: platform.vault
+      rules:
+        - alert: VaultSealed
+          expr: vault_core_unsealed == 0
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: "Vault is sealed: secrets cannot be read or renewed (run make vault-unseal)"
+            runbook: docs/operations.md#vault-sealed
+        - alert: VaultDown
+          expr: absent(up{job="vault-active"} == 1)
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "No active Vault node is scraped (sealed, down or no leader)"
+            runbook: docs/operations.md#vault-sealed
+    - name: platform.pki
+      rules:
+        - alert: CertificateNotReady
+          expr: max by (exported_namespace, name) (certmanager_certificate_ready_status{condition="False"}) == 1
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "Certificate {{ `{{ $labels.exported_namespace }}/{{ $labels.name }}` }} not Ready for 15 min"
+        - alert: CertificateRenewalFailing
+          # leaf certificates renew 30 days before expiry: < 14 days left means renewal is failing
+          expr: (certmanager_certificate_expiration_timestamp_seconds - time()) < 14 * 86400
+          for: 1h
+          labels: {severity: critical}
+          annotations:
+            summary: "Certificate {{ `{{ $labels.exported_namespace }}/{{ $labels.name }}` }} expires in {{ `{{ $value | humanizeDuration }}` }}"
+    - name: platform.gitops
+      rules:
+        - alert: ExternalSecretSyncFailing
+          expr: max by (exported_namespace, name) (externalsecret_status_condition{condition="Ready", status="False"}) == 1
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "ExternalSecret {{ `{{ $labels.exported_namespace }}/{{ $labels.name }}` }} cannot sync from Vault"
+        - alert: ArgoCDAppUnhealthy
+          expr: max by (name, health_status) (argocd_app_info{health_status!~"Healthy|Progressing"}) == 1
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "Argo CD application {{ `{{ $labels.name }}` }} is {{ `{{ $labels.health_status }}` }}"
+        - alert: ArgoCDAppOutOfSync
+          expr: max by (name) (argocd_app_info{sync_status="OutOfSync"}) == 1
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Argo CD application {{ `{{ $labels.name }}` }} OutOfSync for 30 min"

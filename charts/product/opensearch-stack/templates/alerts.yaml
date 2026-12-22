@@ -1,0 +1,110 @@
+{{- $name := include "stack.name" . -}}
+{{- $ns := .Release.Namespace -}}
+{{- $expected := 0 -}}
+{{- range (index .Values "opensearch-cluster" "cluster" "nodePools") }}{{ $expected = add $expected .replicas }}{{ end -}}
+# Alerting rules for this environment. Metrics come from the OpenSearch exporter plugin
+# (label cluster="{{ $name }}"), kube-state-metrics and the log producer.
+# Runbooks: docs/operations.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+spec:
+  groups:
+    - name: {{ $name }}.cluster
+      rules:
+        - alert: OpenSearchClusterRed
+          expr: max by (cluster) (opensearch_cluster_status{cluster="{{ $name }}"}) == 2
+          for: 2m
+          labels: {severity: critical, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.cluster }}` }}: cluster RED (primary shards unassigned: data unavailable)"
+            runbook: docs/operations.md#cluster-red-or-yellow
+        - alert: OpenSearchClusterYellow
+          expr: max by (cluster) (opensearch_cluster_status{cluster="{{ $name }}"}) == 1
+          for: 20m
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.cluster }}` }}: cluster YELLOW for 20 min (replicas unassigned: no redundancy)"
+            runbook: docs/operations.md#cluster-red-or-yellow
+        - alert: OpenSearchNodeMissing
+          expr: max by (cluster) (opensearch_cluster_nodes_number{cluster="{{ $name }}"}) < {{ $expected }}
+          for: 5m
+          labels: {severity: critical, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.cluster }}` }}: {{ `{{ $value }}` }}/{{ $expected }} nodes in the cluster"
+            runbook: docs/operations.md#node-missing
+        - alert: OpenSearchExporterDown
+          expr: count(up{namespace="{{ $ns }}", endpoint="http", service=~"{{ $name }}-.*"} == 1) < {{ $expected }} or absent(up{namespace="{{ $ns }}", endpoint="http", service=~"{{ $name }}-.*"})
+          for: 10m
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ $name }}: some nodes are not scraped (monitoring blind spot)"
+        - alert: OpenSearchUnassignedShards
+          expr: max by (cluster) (opensearch_cluster_shards_number{cluster="{{ $name }}", type="unassigned"}) > 0
+          for: 15m
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.cluster }}` }}: {{ `{{ $value }}` }} unassigned shards for 15 min"
+            runbook: docs/operations.md#cluster-red-or-yellow
+        - alert: OpenSearchPendingTasks
+          expr: max by (cluster) (opensearch_cluster_pending_tasks_number{cluster="{{ $name }}"}) > 10
+          for: 10m
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.cluster }}` }}: cluster-manager task queue backed up ({{ `{{ $value }}` }})"
+    - name: {{ $name }}.nodes
+      rules:
+        - alert: OpenSearchHeapHigh
+          expr: max by (cluster, node) (opensearch_jvm_mem_heap_used_percent{cluster="{{ $name }}"}) > 85
+          for: 10m
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.node }}` }}: JVM heap {{ `{{ $value | humanize }}` }}% for 10 min (GC pressure, circuit breakers next)"
+            runbook: docs/operations.md#heap-pressure
+        - alert: OpenSearchDiskAboveLowWatermark
+          expr: max by (cluster, node) (1 - opensearch_fs_path_available_bytes{cluster="{{ $name }}"} / opensearch_fs_path_total_bytes{cluster="{{ $name }}"}) > 0.85
+          for: 5m
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.node }}` }}: disk {{ `{{ $value | humanizePercentage }}` }} used - no new shards allocated to this node"
+            runbook: docs/operations.md#disk-full
+        - alert: OpenSearchDiskAboveHighWatermark
+          expr: max by (cluster, node) (1 - opensearch_fs_path_available_bytes{cluster="{{ $name }}"} / opensearch_fs_path_total_bytes{cluster="{{ $name }}"}) > 0.90
+          for: 2m
+          labels: {severity: critical, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.node }}` }}: disk {{ `{{ $value | humanizePercentage }}` }} used - shards moving away, read-only at 95%"
+            runbook: docs/operations.md#disk-full
+        - alert: OpenSearchCircuitBreakerTripped
+          expr: sum by (cluster, node, name) (increase(opensearch_circuitbreaker_tripped_count{cluster="{{ $name }}"}[10m])) > 0
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.node }}` }}: circuit breaker {{ `{{ $labels.name }}` }} tripped (requests rejected to protect the heap)"
+            runbook: docs/operations.md#heap-pressure
+        - alert: OpenSearchThreadPoolRejections
+          expr: sum by (cluster, node, name) (increase(opensearch_threadpool_threads_count{cluster="{{ $name }}", type="rejected", name=~"write|search|get|management"}[10m])) > 0
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ `{{ $labels.node }}` }}: {{ `{{ $labels.name }}` }} thread pool rejecting requests (overload)"
+    - name: {{ $name }}.workloads
+      rules:
+        - alert: LogProducerFailing
+          expr: sum by (namespace) (rate(log_producer_events_total{namespace="{{ $ns }}", result!="indexed"}[5m])) > 0
+          for: 10m
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ $ns }}: log-producer documents failing/rejected for 10 min"
+        - alert: LogProducerStalled
+          expr: time() - max by (namespace) (log_producer_last_success_timestamp_seconds{namespace="{{ $ns }}"}) > 300
+          for: 5m
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ $ns }}: no successful bulk request for 5 min"
+        - alert: OpenSearchConfigDrift
+          expr: max by (namespace, job_name) (kube_job_status_failed{namespace="{{ $ns }}", job_name=~"{{ $name }}-terraform-drift.*"}) > 0
+          labels: {severity: warning, environment: {{ include "stack.env" . }}}
+          annotations:
+            summary: "{{ $name }}: live OpenSearch configuration differs from Git (terraform plan found changes)"
+            runbook: docs/terraform.md#drift
