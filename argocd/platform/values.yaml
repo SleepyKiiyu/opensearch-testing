@@ -87,7 +87,7 @@ components:
     podSecurity: restricted
     path: charts/platform/seaweedfs
   monitoring:
-    enabled: false
+    enabled: true
     wave: -2
     namespace: monitoring
     podSecurity: privileged   # node-exporter needs host PID/network to read node metrics

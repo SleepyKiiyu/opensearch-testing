@@ -1,0 +1,201 @@
+global:
+  domain: sandbox.home.arpa
+
+ldap:
+  host: ldap.ldap.svc.cluster.local
+  suffix: dc=sandbox,dc=home,dc=arpa
+  adminGroup: grafana-admins       # -> Grafana Admin (+ server admin)
+  viewerGroup: grafana-viewers     # -> Viewer. Users in neither group cannot log in.
+
+# ---------------------------------------------------------------------------
+# kube-prometheus-stack 96.9.3 - https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack
+# Prometheus Operator docs: https://prometheus-operator.dev/docs/
+# CRDs are installed by the separate "prometheus-crds" app (wave -10).
+# ---------------------------------------------------------------------------
+kube-prometheus-stack:
+  fullnameOverride: kps                       # predictable names: kps-prometheus, kps-alertmanager, kps-operator
+  crds:
+    enabled: false
+
+  # k3s runs controller-manager/scheduler/proxy inside the k3s binary (metrics on 127.0.0.1)
+  # and uses kine instead of etcd: these targets would only produce TargetDown alerts.
+  kubeControllerManager: {enabled: false}
+  kubeScheduler: {enabled: false}
+  kubeProxy: {enabled: false}
+  kubeEtcd: {enabled: false}
+
+  defaultRules:
+    create: true
+
+  prometheusOperator:
+    admissionWebhooks:
+      certManager:
+        enabled: true                         # webhook certificate from cert-manager, no certgen Jobs
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 512Mi}
+
+  prometheus:
+    serviceMonitor:                           # Prometheus scraping itself over TLS
+      scheme: https
+      tlsConfig:
+        ca: {configMap: {name: sandbox-ca, key: ca.crt}}
+        serverName: kps-prometheus.monitoring.svc
+    prometheusSpec:
+      replicas: 2                             # HA pair: both scrape everything, Alertmanager deduplicates
+      retention: 7d
+      retentionSize: 9GB
+      scrapeInterval: 30s
+      # Select every ServiceMonitor/PodMonitor/PrometheusRule in the cluster, not only this release's.
+      serviceMonitorSelectorNilUsesHelmValues: false
+      podMonitorSelectorNilUsesHelmValues: false
+      ruleSelectorNilUsesHelmValues: false
+      probeSelectorNilUsesHelmValues: false
+      scrapeConfigSelectorNilUsesHelmValues: false
+      externalUrl: https://prometheus.sandbox.home.arpa:8443
+      web:
+        tlsConfig:
+          cert: {secret: {name: prometheus-tls, key: tls.crt}}
+          keySecret: {name: prometheus-tls, key: tls.key}
+          minVersion: TLS13
+      alertingEndpoints:                      # Prometheus -> Alertmanager over TLS
+        - name: kps-alertmanager
+          namespace: monitoring
+          port: http-web
+          scheme: https
+          apiVersion: v2
+          tlsConfig:
+            ca: {configMap: {name: sandbox-ca, key: ca.crt}}
+            serverName: kps-alertmanager.monitoring.svc
+      resources:
+        requests: {cpu: 200m, memory: 1Gi}
+        limits: {memory: 2Gi}
+      storageSpec:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests: {storage: 10Gi}
+
+  alertmanager:
+    serviceMonitor:
+      scheme: https
+      tlsConfig:
+        ca: {configMap: {name: sandbox-ca, key: ca.crt}}
+        serverName: kps-alertmanager.monitoring.svc
+    alertmanagerSpec:
+      replicas: 2                             # gossip cluster: notifications sent once
+      externalUrl: https://alertmanager.sandbox.home.arpa:8443
+      web:
+        tlsConfig:
+          cert: {secret: {name: alertmanager-tls, key: tls.crt}}
+          keySecret: {name: alertmanager-tls, key: tls.key}
+          minVersion: TLS13
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 256Mi}
+      storage:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests: {storage: 1Gi}
+
+  grafana:
+    fullnameOverride: grafana
+    testFramework:
+      enabled: false
+    replicas: 1                               # SQLite on a PVC; HA needs an external database
+    admin:
+      existingSecret: grafana-admin           # break-glass local admin (Vault platform/monitoring/grafana-admin)
+      userKey: username
+      passwordKey: password
+    persistence:
+      enabled: true
+      size: 2Gi
+    ldap:
+      enabled: true
+      existingSecret: grafana-ldap            # ldap.toml rendered by External Secrets (bind password from Vault)
+    grafana.ini:
+      server:
+        protocol: https
+        cert_file: /etc/grafana/tls/tls.crt
+        cert_key: /etc/grafana/tls/tls.key
+        min_tls_version: TLS1.3
+        root_url: https://grafana.sandbox.home.arpa:8443
+      auth.ldap:
+        enabled: true
+        allow_sign_up: true
+        config_file: /etc/grafana/ldap.toml
+      auth:
+        disable_login_form: false
+      users:
+        allow_sign_up: false
+      security:
+        cookie_secure: true
+        cookie_samesite: strict
+        disable_gravatar: true
+        content_security_policy: true
+      analytics:
+        reporting_enabled: false
+        check_for_updates: false
+    readinessProbe:
+      httpGet: {path: /api/health, port: grafana, scheme: HTTPS}
+    livenessProbe:
+      httpGet: {path: /healthz, port: grafana, scheme: HTTPS}
+      initialDelaySeconds: 60
+      timeoutSeconds: 30
+      failureThreshold: 10
+    extraSecretMounts:
+      - name: grafana-tls
+        secretName: grafana-tls
+        mountPath: /etc/grafana/tls
+        readOnly: true
+    extraConfigmapMounts:
+      - name: sandbox-ca
+        configMap: sandbox-ca
+        mountPath: /etc/sandbox-ca
+        readOnly: true
+    serviceMonitor:
+      scheme: https
+      tlsConfig:
+        ca: {configMap: {name: sandbox-ca, key: ca.crt}}
+        serverName: grafana.monitoring.svc
+    sidecar:
+      datasources:
+        defaultDatasourceEnabled: false       # replaced by the TLS datasources below
+        alertmanager:
+          enabled: false
+      dashboards:
+        enabled: true
+        searchNamespace: ALL                  # any ConfigMap labelled grafana_dashboard=1, in any namespace
+        folderAnnotation: grafana_folder
+        provider:
+          foldersFromFilesStructure: true
+    additionalDataSources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        url: https://kps-prometheus.monitoring.svc:9090
+        isDefault: true
+        jsonData: {tlsAuthWithCACert: true, timeInterval: 30s}
+        secureJsonData: {tlsCACert: "$__file{/etc/sandbox-ca/ca.crt}"}
+      - name: Alertmanager
+        uid: alertmanager
+        type: alertmanager
+        url: https://kps-alertmanager.monitoring.svc:9093
+        jsonData: {implementation: prometheus, tlsAuthWithCACert: true}
+        secureJsonData: {tlsCACert: "$__file{/etc/sandbox-ca/ca.crt}"}
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 512Mi}
+
+  prometheus-node-exporter:
+    resources:
+      requests: {cpu: 20m, memory: 32Mi}
+      limits: {memory: 64Mi}
+
+  kube-state-metrics:
+    resources:
+      requests: {cpu: 20m, memory: 64Mi}
+      limits: {memory: 256Mi}

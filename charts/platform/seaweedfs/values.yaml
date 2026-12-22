@@ -35,13 +35,16 @@ seaweedfs:
     data:
       type: persistentVolumeClaim
       size: 20Gi
-    podSecurityContext:
+    podSecurityContext:               # this chart needs "enabled: true" to render the block
+      enabled: true
       runAsNonRoot: true
       runAsUser: 1000
       runAsGroup: 1000
       fsGroup: 1000
       seccompProfile: {type: RuntimeDefault}
     containerSecurityContext:
+      enabled: true
+      runAsNonRoot: true
       allowPrivilegeEscalation: false
       capabilities: {drop: [ALL]}
     resources:
