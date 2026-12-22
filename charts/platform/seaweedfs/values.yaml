@@ -1,0 +1,49 @@
+global:
+  domain: sandbox.home.arpa
+  environments: [test, prod]
+
+# S3 API port with TLS (certificate from the lab CA, so OpenSearch trusts it).
+s3HttpsPort: 9443
+# Bucket per environment: opensearch-<env>-snapshots. Each environment gets its own S3
+# identity (keys in Vault secret/<env>/opensearch/s3-snapshots) limited to its bucket.
+bucketPattern: "opensearch-%s-snapshots"
+
+# ---------------------------------------------------------------------------
+# SeaweedFS - https://github.com/seaweedfs/seaweedfs/wiki  (chart: seaweedfs/seaweedfs 4.59.0)
+# Lab: "allInOne" = master + volume + filer + S3 gateway in one pod on a PVC.
+# Production: separate master (3, Raft) / volume (N) / filer (with a DB) / s3 pods + replication.
+# ---------------------------------------------------------------------------
+seaweedfs:
+  global:
+    seaweedfs:
+      enableSecurity: true          # gRPC mTLS between components (chart-internal CA via cert-manager)
+  master: {enabled: false}
+  volume: {enabled: false}
+  filer: {enabled: false}
+  s3:
+    httpsPort: 9443
+    tlsSecret: seaweedfs-s3-tls     # our certificate (lab CA) for the S3 API
+  allInOne:
+    enabled: true
+    s3:
+      enabled: true
+      enableAuth: true
+      existingConfigSecret: seaweedfs-s3-config   # identities JSON rendered by External Secrets
+      createBuckets:
+        - name: opensearch-test-snapshots
+        - name: opensearch-prod-snapshots
+    data:
+      type: persistentVolumeClaim
+      size: 20Gi
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile: {type: RuntimeDefault}
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 1Gi}

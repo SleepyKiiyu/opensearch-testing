@@ -81,7 +81,7 @@ components:
     podSecurity: restricted
     path: charts/platform/ldap
   seaweedfs:
-    enabled: false
+    enabled: true
     wave: -3
     namespace: seaweedfs
     podSecurity: restricted

@@ -1,0 +1,12 @@
+apiVersion: v2
+name: seaweedfs
+description: SeaweedFS S3-compatible object storage for OpenSearch snapshots (HTTPS S3 API, per-environment credentials from Vault)
+type: application
+version: 1.0.0
+dependencies:
+  - name: seaweedfs
+    version: 4.59.0
+    repository: https://seaweedfs.github.io/seaweedfs/helm
+  - name: lib
+    version: 1.0.0
+    repository: file://../../lib
