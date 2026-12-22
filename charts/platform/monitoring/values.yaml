@@ -26,6 +26,8 @@ kube-prometheus-stack:
 
   defaultRules:
     create: true
+    disabled:
+      NodeClockNotSynchronising: true   # Rancher Desktop VM clock is set by the host, not NTP (lab artifact)
 
   prometheusOperator:
     admissionWebhooks:
