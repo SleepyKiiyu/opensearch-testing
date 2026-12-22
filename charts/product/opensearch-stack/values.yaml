@@ -123,9 +123,11 @@ opensearch-cluster:
     # --- operator "init" helper: chown -R 1000:1000 on the data volume ------------------------
     # Needs root for chown only: everything dropped except CHOWN (Pod Security "baseline" allows it).
     initHelper:
+      # Used by BOTH operator init containers: "init" (chown) and "keystore" (opensearch-keystore,
+      # a JVM: needs a few hundred MB, 64Mi gets it OOMKilled).
       resources:
-        requests: {cpu: 10m, memory: 16Mi}
-        limits: {memory: 64Mi}
+        requests: {cpu: 50m, memory: 256Mi}
+        limits: {memory: 512Mi}
       securityContext:
         runAsUser: 0
         runAsNonRoot: false
