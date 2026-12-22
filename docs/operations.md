@@ -92,6 +92,14 @@ $OS curl prod /_cluster/settings -X PUT -d '{"persistent":{"cluster.routing.allo
 Common: OOMKilled (heap too big for the limit), PVC not attaching, plugin download failure at start
 (no internet → bake plugins into an image), TLS (certificate/`nodesDn` mismatch).
 
+Pod stuck in `Init:CrashLoopBackOff`: find the init container
+(`kubectl get pod <pod> -o jsonpath='{range .status.initContainerStatuses[*]}{.name} {.lastState.terminated.reason}{"\n"}{end}'`).
+Real incident in this lab: `initHelper.resources` applies to **both** operator init containers —
+`init` (chown) and `keystore` (`opensearch-keystore`, a JVM). A 64 Mi limit got `keystore`
+OOMKilled during a rolling restart; the operator stopped the rollout at the first node (cluster
+yellow, no data loss). Fix in Git (512 Mi), then delete the crash-looping pod so it is recreated
+from the updated StatefulSet; the operator resumes the rolling restart.
+
 ## 7. Disk full / watermarks
 
 Low (85 %): no new shards on the node · high (90 %): shards move away · flood (95 %): indices with a
