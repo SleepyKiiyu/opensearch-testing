@@ -54,7 +54,21 @@ configs:
         end
       end
       return hs
-    # 3. Traefik/k3s HelmChartConfig has no status: treat as Healthy once applied.
+    # 3. PVC: with WaitForFirstConsumer storage (local-path) a PVC stays Pending until a pod
+    #    uses it (e.g. a CronJob volume). That is normal, not a failure.
+    resource.customizations.health.PersistentVolumeClaim: |
+      hs = {status = "Progressing", message = "Waiting for volume"}
+      if obj.status ~= nil then
+        if obj.status.phase == "Bound" then
+          hs.status = "Healthy"; hs.message = "Bound"
+        elseif obj.status.phase == "Pending" then
+          hs.status = "Healthy"; hs.message = "Pending: bound when the first pod uses it (WaitForFirstConsumer)"
+        elseif obj.status.phase == "Lost" then
+          hs.status = "Degraded"; hs.message = "Volume lost"
+        end
+      end
+      return hs
+    # 4. Traefik/k3s HelmChartConfig has no status: treat as Healthy once applied.
     resource.customizations.health.helm.cattle.io_HelmChartConfig: |
       return {status = "Healthy", message = "applied"}
 

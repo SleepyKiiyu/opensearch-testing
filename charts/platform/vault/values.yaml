@@ -104,6 +104,17 @@ vault:
   server:
     logFormat: json
     logLevel: info
+    statefulSet:
+      securityContext:                  # Pod Security "restricted"
+        pod:
+          runAsNonRoot: true
+          runAsUser: 100
+          runAsGroup: 1000
+          fsGroup: 1000
+          seccompProfile: {type: RuntimeDefault}
+        container:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}   # no IPC_LOCK needed: the chart sets disable_mlock (Raft)
     resources:
       requests: {cpu: 50m, memory: 128Mi}
       limits: {memory: 512Mi}
