@@ -207,7 +207,6 @@ opensearch-cluster:
           path: /usr/share/opensearch-dashboards/config/sandbox-ca
           configMap: {name: sandbox-ca}
       additionalConfig:
-        server.publicBaseUrl: "https://dashboards.{{ .Values.global.environment }}.{{ .Values.global.domain }}:8443"
         server.ssl.supportedProtocols: '["TLSv1.3"]'
         # Verify OpenSearch's certificate (the operator default is "none")
         opensearch.ssl.verificationMode: full
