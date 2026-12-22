@@ -42,7 +42,7 @@ path "secret/data/*"      { capabilities = ["create", "read", "update", "patch"]
 path "secret/metadata/*"  { capabilities = ["read", "list"] }
 HCL
 vr write auth/kubernetes/role/vault-gitops bound_service_account_names=vault-gitops \
-  bound_service_account_namespaces=vault policies=vault-gitops token_ttl=15m >/dev/null
+  bound_service_account_namespaces=vault audience=vault policies=vault-gitops token_ttl=15m >/dev/null
 
 log "Triggering an Argo CD sync of 'vault' (runs the vault-gitops PostSync Job)"
 k -n argocd patch applications.argoproj.io vault --type merge \

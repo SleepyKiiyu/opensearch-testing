@@ -12,7 +12,7 @@ log() { echo "==> $*"; }
 
 # Log in with this Job's ServiceAccount (role created once by `make vault-init`).
 VAULT_TOKEN=$(vault write -field=token auth/kubernetes/login role=vault-gitops \
-  jwt="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)")
+  jwt="$(cat /var/run/secrets/vault/token)")   # projected token, audience "vault"
 export VAULT_TOKEN
 
 # --- engines and audit -------------------------------------------------------
@@ -31,7 +31,7 @@ done
 while IFS='|' read -r name ns sa pols; do
   [ -n "$name" ] || continue
   vault write "auth/kubernetes/role/$name" bound_service_account_names="$sa" \
-    bound_service_account_namespaces="$ns" policies="$pols" token_ttl=1h token_max_ttl=4h >/dev/null
+    bound_service_account_namespaces="$ns" audience=vault policies="$pols" token_ttl=1h token_max_ttl=4h >/dev/null
   log "role $name -> $ns/$sa [$pols]"
 done < $CFG/roles.txt
 
@@ -73,7 +73,7 @@ if [ "$LDAP_ENABLED" = "true" ]; then
     bindpass="$(vault kv get -mount=secret -field=password "$LDAP_BIND_SECRET")" \
     userdn="$LDAP_USERDN" userattr="$LDAP_USERATTR" \
     groupdn="$LDAP_GROUPDN" groupfilter="$LDAP_GROUPFILTER" groupattr="$LDAP_GROUPATTR" \
-    certificate=@/ca/ca.crt insecure_tls=false starttls=false tls_min_version=tls13 \
+    certificate=@/ca/ca.crt insecure_tls=false starttls=false tls_min_version=tls13 tls_max_version=tls13 \
     token_ttl=8h token_max_ttl=12h >/dev/null
   while IFS='|' read -r group pols; do
     [ -n "$group" ] || continue

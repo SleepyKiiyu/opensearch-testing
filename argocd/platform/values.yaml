@@ -63,14 +63,14 @@ components:
           - '.spec.volumeClaimTemplates[]?.apiVersion'
           - '.spec.volumeClaimTemplates[]?.kind'
   external-secrets:
-    enabled: false
+    enabled: true
     wave: -6
     namespace: external-secrets
     podSecurity: restricted
     path: charts/platform/external-secrets
     serverSideApply: true
   traefik-config:
-    enabled: false
+    enabled: true
     wave: -5
     namespace: kube-system    # Rancher Desktop's bundled Traefik lives here
     path: charts/platform/traefik-config

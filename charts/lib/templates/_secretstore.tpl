@@ -33,4 +33,5 @@ spec:
           role: {{ .role }}
           serviceAccountRef:
             name: vault-auth
+            audiences: [vault]       # token only valid for Vault (role requires audience "vault")
 {{- end -}}

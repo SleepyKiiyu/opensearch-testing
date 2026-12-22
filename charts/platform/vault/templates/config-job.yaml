@@ -75,6 +75,7 @@ spec:
   template:
     spec:
       serviceAccountName: vault-gitops
+      automountServiceAccountToken: false
       restartPolicy: OnFailure
       securityContext:
         runAsNonRoot: true
@@ -100,7 +101,12 @@ spec:
             - {name: config, mountPath: /config-cm}
             - {name: ca, mountPath: /ca}
             - {name: tmp, mountPath: /tmp}
+            - {name: vault-token, mountPath: /var/run/secrets/vault, readOnly: true}
       volumes:
+        - name: vault-token           # short-lived ServiceAccount token valid only for Vault
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, audience: vault, expirationSeconds: 600}
         - name: config
           configMap: {name: vault-gitops}
         - name: ca
