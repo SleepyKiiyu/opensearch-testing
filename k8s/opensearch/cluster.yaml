@@ -1,0 +1,47 @@
+apiVersion: opensearch.org/v1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch
+  namespace: opensearch
+spec:
+  general:
+    serviceName: opensearch
+    version: 3.10.0
+    httpPort: 9200
+    setVMMaxMapCount: true
+  security:
+    config:
+      adminSecret: {name: opensearch-admin-cert}                  # cert-manager client cert (CN=opensearch-admin)
+      adminCredentialsSecret: {name: opensearch-admin-credentials} # from Vault via ESO
+      securityConfigSecret: {name: opensearch-securityconfig}       # config.yml (LDAP) from Vault via ESO
+    tls:
+      transport:
+        generate: false
+        perNode: false
+        secret: {name: opensearch-transport-tls}
+        nodesDn: ["CN=opensearch-node,O=lab"]
+      http:
+        generate: false
+        secret: {name: opensearch-http-tls}
+        adminDn: ["CN=opensearch-admin,O=lab"]
+  dashboards:
+    enable: true
+    version: 3.10.0
+    replicas: 1
+    opensearchCredentialsSecret: {name: opensearch-dashboards-credentials}
+    tls:
+      enable: true
+      generate: false
+      secret: {name: opensearch-dashboards-tls}
+    resources:
+      requests: {cpu: 200m, memory: 512Mi}
+      limits: {memory: 1Gi}
+  nodePools:
+    - component: nodes
+      replicas: 3
+      diskSize: 5Gi
+      jvm: -Xms1g -Xmx1g
+      roles: [cluster_manager, data]
+      resources:
+        requests: {cpu: 500m, memory: 2Gi}
+        limits: {memory: 2Gi}

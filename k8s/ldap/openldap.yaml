@@ -1,0 +1,56 @@
+# Single OpenLDAP instance, base DN dc=lab,dc=local. No persistence on purpose:
+# every (re)start re-bootstraps the directory from the LDIF above.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openldap
+  namespace: ldap
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: openldap}
+  template:
+    metadata:
+      labels: {app: openldap}
+    spec:
+      containers:
+        - name: openldap
+          image: osixia/openldap:1.5.0
+          args: ["--copy-service"]   # copy the read-only LDIF mount so the image can process it
+          env:
+            - {name: LDAP_ORGANISATION, value: Lab}
+            - {name: LDAP_DOMAIN, value: lab.local}            # -> dc=lab,dc=local
+            - {name: LDAP_TLS, value: "false"}                 # plain LDAP inside the cluster (see README)
+            - {name: LDAP_READONLY_USER, value: "true"}        # creates cn=opensearch-bind,dc=lab,dc=local with read ACL
+            - {name: LDAP_READONLY_USER_USERNAME, value: opensearch-bind}
+          envFrom:
+            - secretRef: {name: openldap-env}
+          ports:
+            - {name: ldap, containerPort: 389}
+          readinessProbe:
+            tcpSocket: {port: ldap}
+            initialDelaySeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            # subPath: a plain file, otherwise the secret's ..data symlink dir makes the image load the LDIF twice
+            - name: bootstrap
+              mountPath: /container/service/slapd/assets/config/bootstrap/ldif/custom/50-lab.ldif
+              subPath: 50-lab.ldif
+      volumes:
+        - name: bootstrap
+          secret:
+            secretName: openldap-bootstrap
+            items: [{key: 50-lab.ldif, path: 50-lab.ldif}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openldap
+  namespace: ldap
+spec:
+  selector: {app: openldap}
+  ports:
+    - {name: ldap, port: 389, targetPort: ldap}
