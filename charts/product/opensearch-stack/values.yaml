@@ -123,12 +123,22 @@ opensearch-cluster:
     # --- operator "init" helper: chown -R 1000:1000 on the data volume ------------------------
     # Needs root for chown only: everything dropped except CHOWN (Pod Security "baseline" allows it).
     initHelper:
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 64Mi}
       securityContext:
         runAsUser: 0
         runAsNonRoot: false
         allowPrivilegeEscalation: false
         capabilities: {drop: [ALL], add: [CHOWN]}
         seccompProfile: {type: RuntimeDefault}
+
+    # --- bootstrap pod: temporary cluster manager used only while a NEW cluster forms ---------
+    bootstrap:
+      jvm: -Xms512m -Xmx512m
+      resources:
+        requests: {cpu: 200m, memory: 1Gi}
+        limits: {memory: 1Gi}
 
     # --- defaults merged into every node pool (lab patch) -------------------------------------
     nodePoolDefaults:
@@ -174,6 +184,10 @@ opensearch-cluster:
         adminSecret: {name: "{{ .Release.Name }}-admin-cert"}                   # super-admin client cert (securityadmin)
         adminCredentialsSecret: {name: "{{ .Release.Name }}-admin-credentials"} # "admin" user (operator sets its hash)
         securityConfigSecret: {name: "{{ .Release.Name }}-securityconfig"}      # config.yml + internal_users.yml
+        updateJob:                     # the securityadmin Job (a JVM)
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 768Mi}
       # "null" removes the upstream chart's empty defaults (the API must not receive null fields)
       tls:
         transport:
@@ -269,3 +283,14 @@ networkPolicy:
     - {name: operator, namespaces: [opensearch-operator], ports: [9200]}          # operator -> REST API
     - {name: prometheus, namespaces: [monitoring], ports: [9200, 8000]}            # exporter + producer metrics
     - {name: traefik, namespaces: [kube-system], ports: [5601]}                    # Dashboards ingress
+
+# ---------------------------------------------------------------------------------------------
+# Namespace budget. LimitRange = defaults for containers declared without resources;
+# ResourceQuota = hard ceiling for the whole environment (sized per environment in envs/).
+# ---------------------------------------------------------------------------------------------
+quota:
+  enabled: true
+  hard: {}                             # set per environment
+limitRange:
+  default: {memory: 512Mi}
+  defaultRequest: {cpu: 50m, memory: 128Mi}
