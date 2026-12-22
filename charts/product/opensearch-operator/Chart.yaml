@@ -1,0 +1,10 @@
+apiVersion: v2
+name: opensearch-operator
+description: The OpenSearch Operator Helm chart for Kubernetes
+home: https://opensearch.org
+sources:
+  - https://github.com/opensearch-project/OpenSearch
+  - https://github.com/opensearch-project/opensearch-k8s-operator
+type: application
+version: 3.0.14
+appVersion: 3.0.0

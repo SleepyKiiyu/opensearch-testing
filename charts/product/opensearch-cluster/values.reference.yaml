@@ -1,0 +1,670 @@
+# =================================================================================================
+# OpenSearchCluster - COMPLETE option reference (generated, do not edit)
+# CRD: opensearchclusters.opensearch.org v1 from the vendored operator chart (3.0.14)
+# Regenerate: uv run --with pyyaml hack/gen-values-reference.py
+#
+# Every section below maps 1:1 to `cluster.<section>` in values.yaml (the chart passes it through).
+# Uncomment what you need in values.yaml or envs/<env>/values.yaml.
+# =================================================================================================
+# cluster:
+#
+#   # [object]
+#   bootstrap:
+#     # Affinity is a group of affinity scheduling rules. [object]
+#     affinity: {}   # Kubernetes Affinity: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [map[string]string]
+#     annotations: {}
+#     # [int|string]
+#     diskSize: 
+#     # [[]object]
+#     env: {}   # Kubernetes []EnvVar: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [[]object]
+#     hostAliases: {}   # Kubernetes []HostAlias: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [object]
+#     initContainers: {}   # Kubernetes []Container: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [string]
+#     jvm: ""
+#     # [[]object]
+#     keystore:
+#         # Key mappings from secret to keystore keys [map[string]string]
+#       - keyMappings: {}
+#         # Secret containing key value pairs [object]
+#         secret: {}   # Kubernetes SecretVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [map[string]string]
+#     labels: {}
+#     # [map[string]string]
+#     nodeSelector: {}   # Kubernetes map[string]string: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [[]string]
+#     pluginsList: []
+#     # [string]
+#     priorityClassName: ""
+#     # ResourceRequirements describes the compute resource requirements. [object]
+#     resources: {}   # Kubernetes ResourceRequirements: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [string]
+#     storageClass: ""
+#     # [[]object]
+#     tolerations: {}   # Kubernetes []Toleration: https://kubernetes.io/docs/reference/kubernetes-api/
+#
+#   # ConfMgmt defines which additional services will be deployed [object, default {'smartScaler':
+#   # True}]
+#   confMgmt:
+#     # [boolean]
+#     VerUpdate: false
+#     # [boolean]
+#     autoScaler: false
+#     # [boolean, required, default True]
+#     smartScaler: true
+#
+#   # [object]
+#   dashboards:
+#     # Additional properties for opensearch_dashboards.yaml [map[string]string]
+#     additionalConfig: {}
+#     # [[]object]
+#     additionalVolumes:
+#         # ConfigMap to use to populate the volume [object]
+#       - configMap: {}   # Kubernetes ConfigMapVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # CSI object to use to populate the volume [object]
+#         csi: {}   # Kubernetes CSIVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # EmptyDir to use to populate the volume [object]
+#         emptyDir: {}   # Kubernetes EmptyDirVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # HostPath object to use to populate the volume [object]
+#         hostPath: {}   # Kubernetes HostPathVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # Name to use for the volume. Required. [string, required]
+#         name: ""
+#         # NFS object to use to populate the volume [object]
+#         nfs:
+#           # path that is exported by the NFS server. More info:
+#           # https://kubernetes.io/docs/concepts/storage/volumes#nfs [string, required]
+#           path: ""
+#           # readOnly here will force the NFS export to be mounted with read-only permissions.
+#           # Defaults to false. More info: https://kubernetes.io/docs/concepts/storage/volumes#nfs
+#           # [boolean]
+#           readOnly: false
+#           # server is the hostname or IP address of the NFS server. More info:
+#           # https://kubernetes.io/docs/concepts/storage/volumes#nfs [string, required]
+#           server: ""
+#         # Path in the container to mount the volume at. Required. [string, required]
+#         path: ""
+#         # PersistentVolumeClaim object to use to populate the volume [object]
+#         persistentVolumeClaim: {}   # Kubernetes PersistentVolumeClaimSpec: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # Projected object to use to populate the volume [object]
+#         projected: {}   # Kubernetes ProjectedVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # Whether to restart the pods on content change [boolean]
+#         restartPods: false
+#         # Secret to use populate the volume [object]
+#         secret: {}   # Kubernetes SecretVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # SubPath of the referenced volume to mount. [string]
+#         subPath: ""
+#     # Affinity is a group of affinity scheduling rules. [object]
+#     affinity: {}   # Kubernetes Affinity: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [map[string]string]
+#     annotations: {}
+#     # Base Path for Opensearch Clusters running behind a reverse proxy [string]
+#     basePath: ""
+#     # [boolean]
+#     enable: false
+#     # [[]object]
+#     env: {}   # Kubernetes []EnvVar: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [[]object]
+#     hostAliases: {}   # Kubernetes []HostAlias: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [string]
+#     image: ""
+#     # PullPolicy describes a policy for if/when to pull a container image [string]
+#     imagePullPolicy: ""
+#     # [[]object]
+#     imagePullSecrets: {}   # Kubernetes []LocalObjectReference: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [map[string]string]
+#     labels: {}
+#     # [map[string]string]
+#     nodeSelector: {}   # Kubernetes map[string]string: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # Secret that contains fields username and password for dashboards to use to login to
+#     # opensearch, must only be supplied if a custom securityconfig is provided [object]
+#     opensearchCredentialsSecret:
+#       # Name of the referent. This field is effectively required, but due to backwards
+#       # compatibility is allowed to be empty. Instances of this type with an empty value here are
+#       # almost certainly wrong. More info: ... [string, default '']
+#       name: ''
+#     # OpenSearch Dashboards installation directory inside the container. Defaults to
+#     # /usr/share/opensearch-dashboards if not set. [string]
+#     opensearchDashboardsHome: ""
+#     # [[]string]
+#     pluginsList: []
+#     # Set security context for the dashboards pods [object]
+#     podSecurityContext: {}   # Kubernetes PodSecurityContext: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [string]
+#     priorityClassName: ""
+#     # [integer, default 1]
+#     replicas: 1
+#     # ResourceRequirements describes the compute resource requirements. [object]
+#     resources: {}   # Kubernetes ResourceRequirements: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # Set security context for the dashboards pods' container [object]
+#     securityContext: {}   # Kubernetes SecurityContext: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [object]
+#     service:
+#       # [map[string]string]
+#       labels: {}
+#       # [[]string]
+#       loadBalancerSourceRanges: []
+#       # Service Type string describes ingress methods for a service [string (one of: ClusterIP,
+#       # NodePort, LoadBalancer), default 'ClusterIP']
+#       type: ClusterIP
+#     # [object]
+#     tls:
+#       # Optional, secret that contains the ca certificate as ca.crt. If this and generate=true is
+#       # set the existing CA cert from that secret is used to generate the node certs. In this case
+#       # must contain ca.crt and ca.key fields [object]
+#       caSecret:
+#         # Name of the referent. This field is effectively required, but due to backwards
+#         # compatibility is allowed to be empty. Instances of this type with an empty value here
+#         # are almost certainly wrong. More info: ... [string, default '']
+#         name: ''
+#       # Duration controls the validity period of generated certificates (e.g. "8760h", "720h").
+#       # [string, default '8760h']
+#       duration: 8760h
+#       # Enable HTTPS for Dashboards [boolean]
+#       enable: false
+#       # Enable hot reloading of OpenSearch node TLS certificates so nodes pick up renewed
+#       # certificates without a restart. Requires OpenSearch >= 2.19.1. Defaults to true on
+#       # OpenSearch 3.x and above. Not used for Dashboards TLS. [boolean]
+#       enableHotReload: false
+#       # Generate certificate, if false secret must be provided [boolean]
+#       generate: false
+#       # Optional, name of a TLS secret that contains ca.crt, tls.key and tls.crt data. If ca.crt
+#       # is in a different secret provide it via the caSecret field [object]
+#       secret: {}   # Kubernetes SecretVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [[]object]
+#     tolerations: {}   # Kubernetes []Toleration: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [[]object]
+#     topologySpreadConstraints: {}   # Kubernetes []TopologySpreadConstraint: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [string]
+#     version: ""
+#
+#   # INSERT ADDITIONAL SPEC FIELDS - desired state of cluster Important: Run "make" to regenerate
+#   # code after modifying this file [object]
+#   general:
+#     # Extra items to add to the opensearch.yml [map[string]string]
+#     additionalConfig: {}
+#     # Additional volumes to mount to all pods in the cluster [[]object]
+#     additionalVolumes:
+#         # ConfigMap to use to populate the volume [object]
+#       - configMap: {}   # Kubernetes ConfigMapVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # CSI object to use to populate the volume [object]
+#         csi: {}   # Kubernetes CSIVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # EmptyDir to use to populate the volume [object]
+#         emptyDir: {}   # Kubernetes EmptyDirVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # HostPath object to use to populate the volume [object]
+#         hostPath: {}   # Kubernetes HostPathVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # Name to use for the volume. Required. [string, required]
+#         name: ""
+#         # NFS object to use to populate the volume [object]
+#         nfs:
+#           # path that is exported by the NFS server. More info:
+#           # https://kubernetes.io/docs/concepts/storage/volumes#nfs [string, required]
+#           path: ""
+#           # readOnly here will force the NFS export to be mounted with read-only permissions.
+#           # Defaults to false. More info: https://kubernetes.io/docs/concepts/storage/volumes#nfs
+#           # [boolean]
+#           readOnly: false
+#           # server is the hostname or IP address of the NFS server. More info:
+#           # https://kubernetes.io/docs/concepts/storage/volumes#nfs [string, required]
+#           server: ""
+#         # Path in the container to mount the volume at. Required. [string, required]
+#         path: ""
+#         # PersistentVolumeClaim object to use to populate the volume [object]
+#         persistentVolumeClaim: {}   # Kubernetes PersistentVolumeClaimSpec: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # Projected object to use to populate the volume [object]
+#         projected: {}   # Kubernetes ProjectedVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # Whether to restart the pods on content change [boolean]
+#         restartPods: false
+#         # Secret to use populate the volume [object]
+#         secret: {}   # Kubernetes SecretVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # SubPath of the referenced volume to mount. [string]
+#         subPath: ""
+#     # Adds support for annotations in services [map[string]string]
+#     annotations: {}
+#     # [string]
+#     command: ""
+#     # [string]
+#     defaultRepo: ""
+#     # Drain data nodes controls whether to drain data nodes on rolling restart operations
+#     # [boolean]
+#     drainDataNodes: false
+#     # gRPC API configuration for OpenSearch [object]
+#     grpc:
+#       # Bind host addresses for the gRPC server. Can be distinct from publish hosts. [[]string]
+#       bindHost: []
+#       # Enable gRPC transport. When enabled, gRPC APIs will be available. [boolean]
+#       enable: false
+#       # Host addresses the gRPC server will bind to. If not specified, defaults to ["0.0.0.0"].
+#       # [[]string]
+#       host: []
+#       # Amount of time to wait for keepalive ping acknowledgment before closing the connection
+#       # (e.g., "1s"). [string]
+#       keepaliveTimeout: ""
+#       # Maximum number of simultaneous in-flight requests allowed per client connection. [integer]
+#       maxConcurrentConnectionCalls: 0
+#       # Maximum age a connection can reach before being gracefully closed (e.g., "500ms", "2m").
+#       # [string]
+#       maxConnectionAge: ""
+#       # Maximum duration for which a connection can be idle before being closed (e.g., "2m").
+#       # [string]
+#       maxConnectionIdle: ""
+#       # Maximum inbound message size for gRPC requests (e.g., "10mb", "10485760"). [string]
+#       maxMsgSize: ""
+#       # Number of threads in the fork-join pool for processing gRPC service calls. [integer]
+#       nettyExecutorCount: 0
+#       # Number of Netty worker threads for the gRPC server. Controls concurrency and parallelism.
+#       # [integer]
+#       nettyWorkerCount: 0
+#       # Port range for gRPC transport (e.g., "9400-9500"). If not specified, defaults to
+#       # "9400-9500". [string]
+#       port: ""
+#       # Publish hostnames or IPs for client connections. [[]string]
+#       publishHost: []
+#       # Publish port number that this node uses to publish itself to peers for gRPC transport.
+#       # [integer]
+#       publishPort: 0
+#     # [[]object]
+#     hostAliases: {}   # Kubernetes []HostAlias: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # HostNetwork enables host networking for all pods in the cluster. [boolean]
+#     hostNetwork: false
+#     # [integer, default 9200]
+#     httpPort: 9200
+#     # [string]
+#     image: ""
+#     # PullPolicy describes a policy for if/when to pull a container image [string]
+#     imagePullPolicy: ""
+#     # [[]object]
+#     imagePullSecrets: {}   # Kubernetes []LocalObjectReference: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # Populate opensearch keystore before startup [[]object]
+#     keystore:
+#         # Key mappings from secret to keystore keys [map[string]string]
+#       - keyMappings: {}
+#         # Secret containing key value pairs [object]
+#         secret: {}   # Kubernetes SecretVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [object]
+#     monitoring:
+#       # [boolean]
+#       enable: false
+#       # [map[string]string]
+#       labels: {}
+#       # [[]object]
+#       metricRelabelings:
+#           # Action to perform based on the regex matching. `Uppercase` and `Lowercase` actions
+#           # require Prometheus >= v2.36.0. `DropEqual` and `KeepEqual` actions require Prometheus
+#           # >= v2.41.0. Default: "Replace" [string (one of: replace, Replace, keep, Keep, drop,
+#           # Drop, hashmod, HashMod, labelmap, LabelMap, labeldrop, LabelDrop, labelkeep,
+#           # LabelKeep, lowercase, Lowercase, uppercase, Uppercase, keepequal, KeepEqual,
+#           # dropequal, DropEqual), default 'replace']
+#         - action: replace
+#           # Modulus to take of the hash of the source label values. Only applicable when the
+#           # action is `HashMod`. [integer]
+#           modulus: 0
+#           # Regular expression against which the extracted value is matched. [string]
+#           regex: ""
+#           # Replacement value against which a Replace action is performed if the regular
+#           # expression matches. Regex capture groups are available. [string]
+#           replacement: ""
+#           # Separator is the string between concatenated SourceLabels. [string]
+#           separator: ""
+#           # The source labels select values from existing labels. Their content is concatenated
+#           # using the configured Separator and matched against the configured regular expression.
+#           # [[]string]
+#           sourceLabels: []
+#           # Label to which the resulting string is written in a replacement. It is mandatory for
+#           # `Replace`, `HashMod`, `Lowercase`, `Uppercase`, `KeepEqual` and `DropEqual` actions.
+#           # Regex capture groups are available. [string]
+#           targetLabel: ""
+#       # [string]
+#       monitoringUserSecret: ""
+#       # [string]
+#       pluginUrl: ""
+#       # [[]object]
+#       relabelings:
+#           # Action to perform based on the regex matching. `Uppercase` and `Lowercase` actions
+#           # require Prometheus >= v2.36.0. `DropEqual` and `KeepEqual` actions require Prometheus
+#           # >= v2.41.0. Default: "Replace" [string (one of: replace, Replace, keep, Keep, drop,
+#           # Drop, hashmod, HashMod, labelmap, LabelMap, labeldrop, LabelDrop, labelkeep,
+#           # LabelKeep, lowercase, Lowercase, uppercase, Uppercase, keepequal, KeepEqual,
+#           # dropequal, DropEqual), default 'replace']
+#         - action: replace
+#           # Modulus to take of the hash of the source label values. Only applicable when the
+#           # action is `HashMod`. [integer]
+#           modulus: 0
+#           # Regular expression against which the extracted value is matched. [string]
+#           regex: ""
+#           # Replacement value against which a Replace action is performed if the regular
+#           # expression matches. Regex capture groups are available. [string]
+#           replacement: ""
+#           # Separator is the string between concatenated SourceLabels. [string]
+#           separator: ""
+#           # The source labels select values from existing labels. Their content is concatenated
+#           # using the configured Separator and matched against the configured regular expression.
+#           # [[]string]
+#           sourceLabels: []
+#           # Label to which the resulting string is written in a replacement. It is mandatory for
+#           # `Replace`, `HashMod`, `Lowercase`, `Uppercase`, `KeepEqual` and `DropEqual` actions.
+#           # Regex capture groups are available. [string]
+#           targetLabel: ""
+#       # [string]
+#       scrapeInterval: ""
+#       # [object]
+#       tlsConfig:
+#         # [boolean]
+#         insecureSkipVerify: false
+#         # [string]
+#         serverName: ""
+#     # NodeAttributes derives OpenSearch node attributes (node.attr.*) from Kubernetes node labels
+#     # at runtime. For each entry the operator injects an init container that reads the label off
+#     # the node hosting the pod and exposes ... [[]object]
+#     nodeAttributes:
+#         # Name is the OpenSearch node attribute, i.e. the suffix after "node.attr.". For zone
+#         # awareness configured with cluster.routing.allocation.awareness.attributes: zone this is
+#         # "zone", yielding the node.attr.zone setting. [string, required]
+#       - name: ""
+#         # NodeLabel is the Kubernetes node label whose value is copied into the attribute, e.g.
+#         # "topology.kubernetes.io/zone". [string, required]
+#         nodeLabel: ""
+#     # OpenSearch installation directory inside the container. Defaults to /usr/share/opensearch if
+#     # not set. [string]
+#     opensearchHome: ""
+#     # Operator cluster URL. If set, the operator will use this URL to communicate with OpenSearch
+#     # instead of the default internal Kubernetes service DNS name. [string]
+#     operatorClusterURL: ""
+#     # Set the retention policy for the cluster PVCs [object]
+#     persistentVolumeClaimRetentionPolicy:
+#       # WhenDeleted specifies what happens to PVCs created from StatefulSet VolumeClaimTemplates
+#       # when the StatefulSet is deleted. The default policy of `Retain` causes PVCs to not be
+#       # affected by StatefulSet deletion. The ... [string]
+#       whenDeleted: ""
+#       # WhenScaled specifies what happens to PVCs created from StatefulSet VolumeClaimTemplates
+#       # when the StatefulSet is scaled down. The default policy of `Retain` causes PVCs to not be
+#       # affected by a scaledown. The `Delete` ... [string]
+#       whenScaled: ""
+#     # [[]string]
+#     pluginsList: []
+#     # Set security context for the cluster pods [object]
+#     podSecurityContext: {}   # Kubernetes PodSecurityContext: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # Set security context for the cluster pods' container [object]
+#     securityContext: {}   # Kubernetes SecurityContext: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [string]
+#     serviceAccount: ""
+#     # [string, required]
+#     serviceName: ""
+#     # [boolean, default True]
+#     setVMMaxMapCount: true
+#     # [[]object]
+#     snapshotRepositories:
+#         # [string, required]
+#       - name: ""
+#         # [map[string]string]
+#         settings: {}
+#         # [string, required]
+#         type: ""
+#     # [string (one of: Opensearch, Op, OP, os, opensearch)]
+#     vendor: ""
+#     # [string]
+#     version: ""
+#
+#   # [object]
+#   initHelper:
+#     # [string]
+#     image: ""
+#     # PullPolicy describes a policy for if/when to pull a container image [string]
+#     imagePullPolicy: ""
+#     # [[]object]
+#     imagePullSecrets: {}   # Kubernetes []LocalObjectReference: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # ResourceRequirements describes the compute resource requirements. [object]
+#     resources: {}   # Kubernetes ResourceRequirements: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # SecurityContext replaces the default security context of the init helper containers. Note
+#     # that the chown init container needs to run as root and the sysctl init container needs to
+#     # run privileged, so an override must ... [object]
+#     securityContext: {}   # Kubernetes SecurityContext: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # [string]
+#     version: ""
+#
+#   # [[]object, required]
+#   nodePools:
+#       # Extra items to add to the opensearch.yml for this nodepool (merged with
+#       # general.additionalConfig) [map[string]string]
+#     - additionalConfig: {}
+#       # Affinity is a group of affinity scheduling rules. [object]
+#       affinity: {}   # Kubernetes Affinity: https://kubernetes.io/docs/reference/kubernetes-api/
+#       # [map[string]string]
+#       annotations: {}
+#       # [string, required]
+#       component: ""
+#       # [int|string]
+#       diskSize: 
+#       # [[]object]
+#       env: {}   # Kubernetes []EnvVar: https://kubernetes.io/docs/reference/kubernetes-api/
+#       # [string]
+#       image: ""
+#       # PullPolicy describes a policy for if/when to pull a container image [string]
+#       imagePullPolicy: ""
+#       # [[]object]
+#       imagePullSecrets: {}   # Kubernetes []LocalObjectReference: https://kubernetes.io/docs/reference/kubernetes-api/
+#       # [object]
+#       initContainers: {}   # Kubernetes []Container: https://kubernetes.io/docs/reference/kubernetes-api/
+#       # [string]
+#       jvm: ""
+#       # [map[string]string]
+#       labels: {}
+#       # [map[string]string]
+#       nodeSelector: {}   # Kubernetes map[string]string: https://kubernetes.io/docs/reference/kubernetes-api/
+#       # [object]
+#       pdb:
+#         # [boolean]
+#         enable: false
+#         # [int|string]
+#         maxUnavailable: 
+#         # [int|string]
+#         minAvailable: 
+#       # PersistenceConfig defines options for data persistence [object]
+#       persistence:
+#         # Represents an empty directory for a pod. Empty directory volumes support ownership
+#         # management and SELinux relabeling. [object]
+#         emptyDir: {}   # Kubernetes EmptyDirVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # Represents a host path mapped into a pod. Host path volumes do not support ownership
+#         # management or SELinux relabeling. [object]
+#         hostPath: {}   # Kubernetes HostPathVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # [object]
+#         pvc:
+#           # [[]string]
+#           accessModes: []
+#           # [map[string]string]
+#           annotations: {}
+#           # [map[string]string]
+#           labels: {}
+#           # [string]
+#           storageClass: ""
+#       # [string]
+#       priorityClassName: ""
+#       # [object]
+#       probes:
+#         # [object]
+#         liveness:
+#           # [integer]
+#           failureThreshold: 0
+#           # [integer]
+#           initialDelaySeconds: 0
+#           # [integer]
+#           periodSeconds: 0
+#           # [integer]
+#           successThreshold: 0
+#           # [integer]
+#           timeoutSeconds: 0
+#         # [object]
+#         readiness:
+#           # [[]string]
+#           command: []
+#           # [integer]
+#           failureThreshold: 0
+#           # [integer]
+#           initialDelaySeconds: 0
+#           # [integer]
+#           periodSeconds: 0
+#           # [integer]
+#           successThreshold: 0
+#           # [integer]
+#           timeoutSeconds: 0
+#         # [object]
+#         startup:
+#           # [[]string]
+#           command: []
+#           # [integer]
+#           failureThreshold: 0
+#           # [integer]
+#           initialDelaySeconds: 0
+#           # [integer]
+#           periodSeconds: 0
+#           # [integer]
+#           successThreshold: 0
+#           # [integer]
+#           timeoutSeconds: 0
+#       # [integer, required]
+#       replicas: 0
+#       # ResourceRequirements describes the compute resource requirements. [object]
+#       resources: {}   # Kubernetes ResourceRequirements: https://kubernetes.io/docs/reference/kubernetes-api/
+#       # [[]string, required]
+#       roles: []
+#       # [object]
+#       sidecarContainers: {}   # Kubernetes []Container: https://kubernetes.io/docs/reference/kubernetes-api/
+#       # [[]object]
+#       tolerations: {}   # Kubernetes []Toleration: https://kubernetes.io/docs/reference/kubernetes-api/
+#       # [[]object]
+#       topologySpreadConstraints: {}   # Kubernetes []TopologySpreadConstraint: https://kubernetes.io/docs/reference/kubernetes-api/
+#
+#   # Security defines options for managing the opensearch-security plugin [object]
+#   security:
+#     # [object]
+#     config:
+#       # Secret that contains fields username and password to be used by the operator to access the
+#       # opensearch cluster for node draining. Must be set if custom securityconfig is provided.
+#       # [object]
+#       adminCredentialsSecret:
+#         # Name of the referent. This field is effectively required, but due to backwards
+#         # compatibility is allowed to be empty. Instances of this type with an empty value here
+#         # are almost certainly wrong. More info: ... [string, default '']
+#         name: ''
+#       # TLS Secret that contains a client certificate (tls.key, tls.crt, ca.crt) with admin rights
+#       # in the opensearch cluster. Must be set if http certificates are provided by user and not
+#       # generated [object]
+#       adminSecret:
+#         # Name of the referent. This field is effectively required, but due to backwards
+#         # compatibility is allowed to be empty. Instances of this type with an empty value here
+#         # are almost certainly wrong. More info: ... [string, default '']
+#         name: ''
+#       # Optional kubernetes.io/tls secret (tls.crt, tls.key, optional ca.crt) used by the
+#       # operator's runtime REST client to authenticate to the OpenSearch HTTP API via mTLS instead
+#       # of basic auth. The certificate's DN must be ... [object]
+#       operatorClientCert:
+#         # Name of the referent. This field is effectively required, but due to backwards
+#         # compatibility is allowed to be empty. Instances of this type with an empty value here
+#         # are almost certainly wrong. More info: ... [string, default '']
+#         name: ''
+#       # Optional. Overrides the TLS SNI / ServerName used when verifying the OpenSearch HTTP
+#       # server certificate. Defaults to the host portion of the cluster URL. [string]
+#       operatorClientServerName: ""
+#       # Optional secret that contains the different yml files of the opensearch-security config
+#       # (config.yml, internal_users.yml, ...). When omitted the operator seeds the cluster with
+#       # its bundled defaults. [object]
+#       securityConfigSecret:
+#         # Name of the referent. This field is effectively required, but due to backwards
+#         # compatibility is allowed to be empty. Instances of this type with an empty value here
+#         # are almost certainly wrong. More info: ... [string, default '']
+#         name: ''
+#       # Specific configs for the SecurityConfig update job [object]
+#       updateJob:
+#         # Affinity is a group of affinity scheduling rules. [object]
+#         affinity: {}   # Kubernetes Affinity: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # [map[string]string]
+#         labels: {}
+#         # [map[string]string]
+#         nodeSelector: {}   # Kubernetes map[string]string: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # [string]
+#         priorityClassName: ""
+#         # ResourceRequirements describes the compute resource requirements. [object]
+#         resources: {}   # Kubernetes ResourceRequirements: https://kubernetes.io/docs/reference/kubernetes-api/
+#         # [[]object]
+#         tolerations: {}   # Kubernetes []Toleration: https://kubernetes.io/docs/reference/kubernetes-api/
+#     # Configure tls usage for transport and http interface [object]
+#     tls:
+#       # [object]
+#       http:
+#         # DNs of certificates that should have admin access, mainly used for securityconfig
+#         # updates via securityadmin.sh, only used when existing certificates are provided
+#         # [[]string]
+#         adminDn: []
+#         # Optional, secret that contains the ca certificate as ca.crt. If this and generate=true
+#         # is set the existing CA cert from that secret is used to generate the node certs. In this
+#         # case must contain ca.crt and ca.key fields [object]
+#         caSecret:
+#           # Name of the referent. This field is effectively required, but due to backwards
+#           # compatibility is allowed to be empty. Instances of this type with an empty value here
+#           # are almost certainly wrong. More info: ... [string, default '']
+#           name: ''
+#         # Custom FQDN to use for the HTTP certificate. If not set, the operator will use the
+#         # default cluster DNS names. [string]
+#         customFQDN: ""
+#         # Duration controls the validity period of generated certificates (e.g. "8760h", "720h").
+#         # [string, default '8760h']
+#         duration: 8760h
+#         # Enable hot reloading of OpenSearch node TLS certificates so nodes pick up renewed
+#         # certificates without a restart. Requires OpenSearch >= 2.19.1. Defaults to true on
+#         # OpenSearch 3.x and above. Not used for Dashboards TLS. [boolean]
+#         enableHotReload: false
+#         # enabled controls if TLS should be enabled for the HTTP layer. If false: TLS is
+#         # explicitly disabled for HTTP. If not set (default): TLS is enabled if HTTP configuration
+#         # is provided, or if security.tls is set. If true: ... [boolean]
+#         enabled: false
+#         # If set to true the operator will generate a CA and certificates for the cluster to use,
+#         # if false secrets with existing certificates must be supplied [boolean]
+#         generate: false
+#         # Automatically rotate certificates this many days before they expire, set to -1 to
+#         # disable. Only applies to operator-generated certificates. Expired or unparseable
+#         # certificates are always regenerated regardless of this ... [integer, default 30]
+#         rotateDaysBeforeExpiry: 30
+#         # Optional, name of a TLS secret that contains ca.crt, tls.key and tls.crt data. If ca.crt
+#         # is in a different secret provide it via the caSecret field [object]
+#         secret: {}   # Kubernetes SecretVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/
+#       # [object]
+#       transport:
+#         # Deprecated: DNs of certificates that should have admin access. This field is deprecated
+#         # and will be removed in a future version. For OpenSearch 2.0.0+, use
+#         # security.tls.http.adminDn instead. [[]string]
+#         adminDn: []
+#         # Optional, secret that contains the ca certificate as ca.crt. If this and generate=true
+#         # is set the existing CA cert from that secret is used to generate the node certs. In this
+#         # case must contain ca.crt and ca.key fields [object]
+#         caSecret:
+#           # Name of the referent. This field is effectively required, but due to backwards
+#           # compatibility is allowed to be empty. Instances of this type with an empty value here
+#           # are almost certainly wrong. More info: ... [string, default '']
+#           name: ''
+#         # Duration controls the validity period of generated certificates (e.g. "8760h", "720h").
+#         # [string, default '8760h']
+#         duration: 8760h
+#         # Enable hot reloading of OpenSearch node TLS certificates so nodes pick up renewed
+#         # certificates without a restart. Requires OpenSearch >= 2.19.1. Defaults to true on
+#         # OpenSearch 3.x and above. Not used for Dashboards TLS. [boolean]
+#         enableHotReload: false
+#         # enabled controls if TLS should be enabled for the transport layer. If false: TLS is
+#         # explicitly disabled for transport. If not set (default): TLS is enabled if transport
+#         # configuration is provided, or if security.tls is ... [boolean]
+#         enabled: false
+#         # If set to true the operator will generate a CA and certificates for the cluster to use,
+#         # if false secrets with existing certificates must be supplied [boolean]
+#         generate: false
+#         # Allowed Certificate DNs for nodes, only used when existing certificates are provided
+#         # [[]string]
+#         nodesDn: []
+#         # Configure transport node certificate [boolean]
+#         perNode: false
+#         # Automatically rotate certificates this many days before they expire, set to -1 to
+#         # disable. Only applies to operator-generated certificates. Expired or unparseable
+#         # certificates are always regenerated regardless of this ... [integer, default 30]
+#         rotateDaysBeforeExpiry: 30
+#         # Optional, name of a TLS secret that contains ca.crt, tls.key and tls.crt data. If ca.crt
+#         # is in a different secret provide it via the caSecret field [object]
+#         secret: {}   # Kubernetes SecretVolumeSource: https://kubernetes.io/docs/reference/kubernetes-api/

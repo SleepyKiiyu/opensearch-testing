@@ -1,0 +1,17 @@
+apiVersion: v2
+name: opensearch-stack
+description: One OpenSearch environment - cluster + Dashboards (operator), TLS, Vault secrets, LDAP security config, Terraform config Job, log producer, tests, monitoring
+type: application
+version: 1.0.0
+appVersion: "3.10.1"
+dependencies:
+  - name: opensearch-cluster          # vendored upstream chart (3.3.5) + lab patches
+    version: 3.3.5
+    repository: file://../opensearch-cluster
+  - name: log-producer
+    version: 1.0.0
+    repository: file://../log-producer
+    condition: log-producer.enabled
+  - name: lib
+    version: 1.0.0
+    repository: file://../../lib

@@ -2,12 +2,12 @@
 global: {}
 
 operator:
-  enabled: false
+  enabled: true
   wave: 0
   namespace: opensearch-operator
   path: charts/product/opensearch-operator
 
 stack:                        # one Application "product-<env>" per environment
-  enabled: false
+  enabled: true
   wave: 1
   path: charts/product/opensearch-stack

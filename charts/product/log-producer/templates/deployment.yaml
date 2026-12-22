@@ -1,0 +1,133 @@
+{{- if .Values.enabled }}
+{{- $name := printf "%s-log-producer" .Release.Name -}}
+{{- $url := .Values.opensearch.url | default (printf "https://%s.%s.svc:9200" .Release.Name .Release.Namespace) -}}
+{{- $secret := .Values.opensearch.credentialsSecret | default (printf "%s-app-writer" .Release.Name) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+data:
+  producer.py: |
+    {{- .Files.Get "files/producer.py" | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    secret.reloader.stakater.com/reload: {{ $secret }}     # restart on password rotation
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+      annotations:
+        checksum/code: {{ .Files.Get "files/producer.py" | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: pip
+          image: {{ .Values.image }}
+          command: [pip, install, --no-cache-dir, --disable-pip-version-check, --target, /deps]
+          args: {{ toYaml .Values.pip.packages | nindent 12 }}
+          env:
+            - {name: HOME, value: /tmp}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{ toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: deps, mountPath: /deps}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: producer
+          image: {{ .Values.image }}
+          command: [python, /app/producer.py]
+          env:
+            - {name: PYTHONPATH, value: /deps}
+            - {name: PYTHONUNBUFFERED, value: "1"}
+            - {name: OPENSEARCH_URL, value: {{ $url | quote }}}
+            - {name: OPENSEARCH_CA, value: /etc/sandbox-ca/ca.crt}
+            - {name: DATA_STREAM, value: {{ .Values.opensearch.dataStream | quote }}}
+            - {name: BATCH_SIZE, value: {{ .Values.producer.batchSize | quote }}}
+            - {name: INTERVAL_SECONDS, value: {{ .Values.producer.intervalSeconds | quote }}}
+            - {name: ENVIRONMENT, value: {{ .Values.global.environment | default "unknown" | quote }}}
+            - name: OPENSEARCH_USERNAME
+              valueFrom: {secretKeyRef: {name: {{ $secret }}, key: username}}
+            - name: OPENSEARCH_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $secret }}, key: password}}
+          ports:
+            - {name: http, containerPort: 8000}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /metrics, port: http}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{ toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: app, mountPath: /app}
+            - {name: deps, mountPath: /deps}
+            - {name: tmp, mountPath: /tmp}
+            - {name: ca, mountPath: /etc/sandbox-ca}
+      volumes:
+        - name: app
+          configMap: {name: {{ $name }}}
+        - name: deps
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: ca
+          configMap: {name: sandbox-ca}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+spec:
+  selector: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+{{- end }}

@@ -65,7 +65,7 @@ spec:
         - values.yaml
         - ../../../envs/{{ $env }}/values.yaml
       valuesObject:
-        global: {{ toYaml $g | nindent 10 }}
+        global: {{ toYaml (merge (dict "environment" $env) $g) | nindent 10 }}
         environment: {{ $env }}
   destination:
     server: https://kubernetes.default.svc
