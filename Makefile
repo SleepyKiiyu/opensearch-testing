@@ -6,7 +6,7 @@ ENV  ?= test
 NS   := opensearch-$(ENV)
 export KCTX ENV
 
-.PHONY: help bootstrap push status apps sync argocd-password vault-init vault-unseal vault-status \
+.PHONY: help bootstrap push status apps resync argocd-password vault-init vault-unseal vault-status \
         os-api os-shell os-health dashboards-restart rolling-restart helm-deps lint
 
 help: ## Show targets
@@ -24,6 +24,9 @@ apps: ## Argo CD applications (sync + health)
 
 status: apps ## Applications + pods that are not Running/Completed
 	@echo; $(K) get pods -A --no-headers | grep -v -E 'Running|Completed' || echo "all pods Running/Completed"
+
+resync: ## Terminate a stuck sync and resync on the latest commit: make resync APP=name
+	bootstrap/scripts/resync.sh $(APP)
 
 argocd-password: ## Initial Argo CD admin password (break-glass account)
 	@$(K) -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
