@@ -196,3 +196,9 @@ vault:
             prometheus_retention_time = "30s"
             disable_hostname          = true
           }
+
+# Ingress allowed into the vault namespace (default deny). Raft (8201) stays inside the namespace.
+networkPolicy:
+  enabled: true
+  rules:
+    - {name: vault-api, namespaces: [external-secrets, kube-system, monitoring], ports: [8200]}
