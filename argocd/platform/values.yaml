@@ -94,7 +94,7 @@ components:
     path: charts/platform/monitoring
     serverSideApply: true
   argocd:                     # Argo CD manages itself (same values as the bootstrap + platform extras)
-    enabled: false
+    enabled: true
     wave: -1
     namespace: argocd
     multiSource: true
