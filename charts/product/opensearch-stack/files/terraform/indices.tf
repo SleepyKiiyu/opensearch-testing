@@ -58,6 +58,9 @@ resource "opensearch_ism_policy" "audit_logs" {
       ism_template = [{ index_patterns = ["security-auditlog-*"], priority = 100 }]
     }
   })
+  # The first ISM policy creates the .opendistro-ism-config system index: create policies one
+  # after the other, otherwise two parallel creations race ("resource_already_exists_exception").
+  depends_on = [opensearch_ism_policy.app_logs]
 }
 
 # --- index template (data stream) + the data stream itself ---------------------------------
