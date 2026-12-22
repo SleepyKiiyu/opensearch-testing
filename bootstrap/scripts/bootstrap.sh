@@ -32,7 +32,7 @@ gapi() { curl -sf -u "$GU:$GP" -H 'Content-Type: application/json' "$@"; }
 
 log "Gitea organisation/repository $ORG/$REPO"
 gapi "$API/orgs/$ORG" >/dev/null 2>&1 || gapi -X POST "$API/orgs" -d "{\"username\":\"$ORG\",\"visibility\":\"private\"}" >/dev/null
-FMT=$(git -C "$ROOT" rev-parse --show-object-format)   # sha1 or sha256: the Gitea repo must match
+FMT=sha1   # Argo CD only reads SHA-1 repos; push.sh converts a SHA-256 local repo on the fly
 gapi "$API/repos/$ORG/$REPO" >/dev/null 2>&1 || gapi -X POST "$API/orgs/$ORG/repos" \
   -d "{\"name\":\"$REPO\",\"private\":true,\"object_format_name\":\"$FMT\"}" >/dev/null
 
