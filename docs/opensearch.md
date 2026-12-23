@@ -75,7 +75,7 @@ Operator docs (tag 3.0.14): [user guide](https://github.com/opensearch-project/o
 | | test | prod |
 |---|---|---|
 | node pools | `nodes` ×3: cluster_manager + data + ingest | `masters` ×3: cluster_manager only · `data` ×3: data + ingest |
-| heap / memory limit | 1 GB / 2 GiB | masters 512 MB / 1 GiB · data 1.5 GB / 3 GiB |
+| heap / memory limit | 1 GB / 2 GiB | masters 1 GB / 2 GiB · data 1.5 GB / 3 GiB |
 | disk | 10 GiB | masters 2 GiB · data 20 GiB |
 | Dashboards | 1 replica | 2 replicas (shared cookie key) |
 | retention app-logs / audit | 3 d / 7 d | 30 d / 90 d |
@@ -92,6 +92,10 @@ Kubernetes nodes when there are several), the truststore init container and the 
 
 - **Heap = 50 % of the container memory, max ~31 GB** (compressed object pointers). The other 50 % is
   the OS page cache, which Lucene relies on heavily. Here: `jvm: -Xms1g -Xmx1g` with `limits.memory: 2Gi`.
+- The JVM also needs **~0.5–1 GiB outside the heap** (direct memory = heap/2, metaspace, thread
+  stacks, code cache), whatever the heap size: 50 % only works from ~1 GB of heap. Real incident here:
+  prod cluster managers with 512 MB heap in 1 GiB were OOMKilled (and one JVM crashed) during
+  cluster creation and a snapshot restore → 1 GB heap in 2 GiB.
 - No CPU **limit** on the JVM (CFS throttling causes latency spikes); set CPU **requests**.
 - **Shard size 10–50 GB**, keep shards per node < ~25 per GB of heap. Rollover by size (`min_size`) keeps backing indices at a sane size.
 - **Disk watermarks** (static here): 85 % no new shards on the node · 90 % shards move away · 95 % indices on the node become **read-only**.

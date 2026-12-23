@@ -13,10 +13,12 @@ opensearch:
       replicas: 3
       diskSize: "2Gi"
       roles: [cluster_manager]
-      jvm: -Xms512m -Xmx512m
+      # 512m heap in 1Gi was OOMKilled under load: the JVM needs ~0.5-1 GiB OUTSIDE the heap
+      # (direct memory = heap/2, metaspace, threads, code cache), whatever the heap size.
+      jvm: -Xms1g -Xmx1g
       resources:
-        requests: {cpu: 250m, memory: 1Gi}
-        limits: {memory: 1Gi}
+        requests: {cpu: 250m, memory: 2Gi}
+        limits: {memory: 2Gi}
     - component: data
       replicas: 3
       diskSize: "20Gi"
