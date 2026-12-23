@@ -1,0 +1,107 @@
+# Filled by the root Application (argocd/root/values.yaml).
+global: {}
+
+# ---------------------------------------------------------------------------
+# Platform components. wave = order (lower first). podSecurity = Pod Security
+# Admission level enforced on the namespace (restricted > baseline > privileged).
+# ---------------------------------------------------------------------------
+components:
+  prometheus-crds:            # CRDs first: every chart may ship a ServiceMonitor/PrometheusRule
+    enabled: true
+    wave: -10
+    namespace: monitoring
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: prometheus-operator-crds
+    version: 34.0.0
+    serverSideApply: true     # CRDs are too big for client-side apply annotations
+  reloader:                   # restarts pods when a mounted Secret/ConfigMap changes (cert renewals)
+    enabled: true
+    wave: -10
+    namespace: reloader
+    podSecurity: restricted
+    repoURL: https://stakater.github.io/stakater-charts
+    chart: reloader
+    version: 2.2.21
+    values:
+      reloader:
+        reloadOnCreate: false
+        deployment:
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          securityContext:            # pod level
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile: {type: RuntimeDefault}
+          containerSecurityContext:   # required by Pod Security "restricted"
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+  cert-manager:
+    enabled: true
+    wave: -9
+    namespace: cert-manager
+    podSecurity: restricted
+    path: charts/platform/cert-manager
+    serverSideApply: true
+  trust-manager:              # separate app: its webhook cert needs cert-manager's webhook up
+    enabled: true
+    wave: -8
+    namespace: cert-manager
+    path: charts/platform/trust-manager
+    serverSideApply: true
+  vault:
+    enabled: true
+    wave: -7
+    namespace: vault
+    podSecurity: restricted
+    path: charts/platform/vault
+    ignoreDifferences:        # the chart's webhook-less StatefulSet gets defaulted fields
+      - group: apps
+        kind: StatefulSet
+        jqPathExpressions:
+          - '.spec.volumeClaimTemplates[]?.apiVersion'
+          - '.spec.volumeClaimTemplates[]?.kind'
+  external-secrets:
+    enabled: true
+    wave: -6
+    namespace: external-secrets
+    podSecurity: restricted
+    path: charts/platform/external-secrets
+    serverSideApply: true
+  traefik-config:
+    enabled: true
+    wave: -5
+    namespace: kube-system    # Rancher Desktop's bundled Traefik lives here
+    path: charts/platform/traefik-config
+  ldap:
+    enabled: true
+    wave: -4
+    namespace: ldap
+    podSecurity: restricted
+    path: charts/platform/ldap
+  seaweedfs:
+    enabled: true
+    wave: -3
+    namespace: seaweedfs
+    podSecurity: restricted
+    path: charts/platform/seaweedfs
+  monitoring:
+    enabled: true
+    wave: -2
+    namespace: monitoring
+    podSecurity: privileged   # node-exporter needs host PID/network to read node metrics
+    path: charts/platform/monitoring
+    serverSideApply: true
+  argocd:                     # Argo CD manages itself (same values as the bootstrap + platform extras)
+    enabled: true
+    wave: -1
+    namespace: argocd
+    multiSource: true
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-cd
+    version: 10.20.13
+    valueFiles:
+      - bootstrap/argocd/values.yaml
+      - bootstrap/argocd/values-gitea-hostkey.yaml
+      - bootstrap/argocd/values-platform.yaml

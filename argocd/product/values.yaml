@@ -1,0 +1,13 @@
+# Filled by the root Application (argocd/root/values.yaml): global.environments = [test, prod]
+global: {}
+
+operator:
+  enabled: true
+  wave: 0
+  namespace: opensearch-operator
+  path: charts/product/opensearch-operator
+
+stack:                        # one Application "product-<env>" per environment
+  enabled: true
+  wave: 1
+  path: charts/product/opensearch-stack

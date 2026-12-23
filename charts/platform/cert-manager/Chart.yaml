@@ -1,0 +1,12 @@
+apiVersion: v2
+name: cert-manager
+description: PKI of the lab - cert-manager + CA hierarchy (root -> intermediate -> ClusterIssuer sandbox-ca)
+type: application
+version: 1.0.0
+dependencies:
+  - name: cert-manager
+    version: v1.22.0
+    repository: https://charts.jetstack.io
+  - name: lib
+    version: 1.0.0
+    repository: file://../../lib

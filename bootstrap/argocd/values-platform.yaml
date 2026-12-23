@@ -1,0 +1,152 @@
+# Argo CD settings that need the platform (cert-manager, Vault/External Secrets, LDAP, Prometheus CRDs).
+# Applied when Argo CD manages itself (platform app "argocd"), on top of values.yaml.
+
+# --- argocd-server TLS certificate from the lab CA --------------------------------------
+server:
+  certificate:
+    enabled: true
+    domain: argocd-server.argocd.svc
+    additionalHosts:
+      - argocd-server
+      - argocd-server.argocd.svc.cluster.local
+      - argocd.sandbox.home.arpa
+    duration: 2160h
+    renewBefore: 720h
+    issuer:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: sandbox-ca
+    privateKey:
+      algorithm: ECDSA
+      size: 256
+      rotationPolicy: Always
+  metrics:
+    enabled: true
+    serviceMonitor: {enabled: true}
+
+controller:
+  metrics:
+    enabled: true
+    serviceMonitor: {enabled: true}
+repoServer:
+  metrics:
+    enabled: true
+    serviceMonitor: {enabled: true}
+applicationSet:
+  metrics:
+    enabled: true
+    serviceMonitor: {enabled: true}
+
+# --- Login with LDAP through Dex ----------------------------------------------------------
+# https://dexidp.io/docs/connectors/ldap/  -  groups (cn) are matched in configs.rbac.policy.csv
+configs:
+  cm:
+    dex.config: |
+      connectors:
+        - type: ldap
+          id: ldap
+          name: LDAP (sandbox.home.arpa)
+          config:
+            host: ldap.ldap.svc.cluster.local:636
+            rootCA: /etc/sandbox-ca/ca.crt
+            bindDN: uid=argocd,cn=sysaccounts,cn=etc,dc=sandbox,dc=home,dc=arpa
+            bindPW: $dex-ldap:bindPassword
+            usernamePrompt: Username
+            userSearch:
+              baseDN: cn=users,cn=accounts,dc=sandbox,dc=home,dc=arpa
+              filter: "(objectClass=inetOrgPerson)"
+              username: uid
+              idAttr: uid
+              emailAttr: mail
+              nameAttr: cn
+              preferredUsernameAttr: uid
+            groupSearch:
+              baseDN: cn=groups,cn=accounts,dc=sandbox,dc=home,dc=arpa
+              filter: "(objectClass=groupOfNames)"
+              userMatchers:
+                - userAttr: DN
+                  groupAttr: member
+              nameAttr: cn
+
+dex:
+  volumes:
+    - name: sandbox-ca
+      configMap: {name: sandbox-ca}
+  volumeMounts:
+    - name: sandbox-ca
+      mountPath: /etc/sandbox-ca
+      readOnly: true
+  metrics:
+    enabled: true
+    serviceMonitor: {enabled: true}
+
+# --- Objects living next to Argo CD -----------------------------------------------------
+extraObjects:
+  # Vault access for this namespace (role "argocd": only platform/ldap/bind-argocd)
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata: {name: vault-auth, namespace: argocd}
+    automountServiceAccountToken: false
+  - apiVersion: external-secrets.io/v1
+    kind: SecretStore
+    metadata: {name: vault, namespace: argocd}
+    spec:
+      provider:
+        vault:
+          server: https://vault.vault.svc:8200
+          path: secret
+          version: v2
+          caProvider: {type: ConfigMap, name: sandbox-ca, key: ca.crt}
+          auth:
+            kubernetes:
+              mountPath: kubernetes
+              role: argocd
+              serviceAccountRef: {name: vault-auth, audiences: [vault]}
+  # Dex bind password; the part-of label lets argocd-cm reference it as $dex-ldap:bindPassword
+  - apiVersion: external-secrets.io/v1
+    kind: ExternalSecret
+    metadata: {name: dex-ldap, namespace: argocd}
+    spec:
+      refreshInterval: 1h
+      secretStoreRef: {kind: SecretStore, name: vault}
+      target:
+        name: dex-ldap
+        template:
+          metadata:
+            labels: {app.kubernetes.io/part-of: argocd}
+      data:
+        - secretKey: bindPassword
+          remoteRef: {key: platform/ldap/bind-argocd, property: password}
+  # https://argocd.sandbox.home.arpa:8443 -> argocd-server:443 (TLS verified with the lab CA)
+  - apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata: {name: argocd-ingress, namespace: argocd}
+    spec:
+      secretName: argocd-ingress-tls
+      dnsNames: [argocd.sandbox.home.arpa]
+      duration: 2160h
+      renewBefore: 720h
+      privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+      issuerRef: {kind: ClusterIssuer, name: sandbox-ca}
+  - apiVersion: traefik.io/v1alpha1
+    kind: ServersTransport
+    metadata: {name: argocd-backend, namespace: argocd}
+    spec:
+      serverName: argocd-server.argocd.svc
+      rootCAs:
+        - configMap: sandbox-ca
+  - apiVersion: traefik.io/v1alpha1
+    kind: IngressRoute
+    metadata: {name: argocd, namespace: argocd}
+    spec:
+      entryPoints: [websecure]
+      routes:
+        - match: Host(`argocd.sandbox.home.arpa`)
+          kind: Rule
+          services:
+            - name: argocd-server
+              port: 443
+              scheme: https
+              serversTransport: argocd-backend
+      tls:
+        secretName: argocd-ingress-tls

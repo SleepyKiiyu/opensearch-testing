@@ -1,0 +1,9 @@
+# S3 API certificate (lab CA). The chart mounts it as /usr/local/share/ca-certificates/s3/.
+{{ include "lib.certificate" (dict "ctx" . "name" "seaweedfs-s3" "secretName" "seaweedfs-s3-tls"
+     "dnsNames" (list "seaweedfs-all-in-one" (printf "seaweedfs-all-in-one.%s.svc" .Release.Namespace)
+                      (printf "seaweedfs-all-in-one.%s.svc.cluster.local" .Release.Namespace) (printf "s3.%s" .Values.global.domain))
+     "annotations" (dict "argocd.argoproj.io/sync-wave" "-1")) }}
+---
+# https://s3.<domain>:8443 -> S3 API (HTTPS, re-encrypted to the gateway)
+{{ include "lib.route" (dict "ctx" . "name" "s3" "host" "s3" "service" "seaweedfs-all-in-one" "port" .Values.s3HttpsPort
+     "serverName" (printf "seaweedfs-all-in-one.%s.svc" .Release.Namespace)) }}

@@ -1,0 +1,99 @@
+{{- $d := .Values.directory -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ldap-bootstrap
+  namespace: {{ .Release.Namespace }}
+data:
+  bootstrap.sh: |
+    {{- .Files.Get "files/bootstrap.sh" | nindent 4 }}
+  users.txt: |
+    {{- range $uid, $u := $d.users }}
+    {{ $uid }}|{{ $u.givenName }}|{{ $u.sn }}|{{ $u.mail }}
+    {{- end }}
+  groups.txt: |
+    {{- range $cn, $members := $d.groups }}
+    {{ $cn }}|{{ join "," $members }}
+    {{- end }}
+  sysaccounts.txt: |
+    {{- range $d.sysaccounts }}
+    {{ . }}
+    {{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ldap-bootstrap
+  namespace: {{ .Release.Namespace }}
+---
+# Only permission: restart the directory pod when a TLS setting needs it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ldap-bootstrap
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [ldap-0]
+    verbs: [delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ldap-bootstrap
+  namespace: {{ .Release.Namespace }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ldap-bootstrap}
+subjects:
+  - {kind: ServiceAccount, name: ldap-bootstrap, namespace: {{ .Release.Namespace }}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ldap-bootstrap
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      serviceAccountName: ldap-bootstrap
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 389
+        runAsGroup: 389
+        fsGroup: 389
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: bootstrap
+          image: {{ .Values.image }}
+          command: [/bin/sh, /config/bootstrap.sh]
+          env:
+            - {name: NAMESPACE, value: {{ .Release.Namespace }}}
+            - {name: SUFFIX, value: {{ $d.suffix | quote }}}
+            - {name: TLS_MIN, value: {{ $d.tlsMinVersion | quote }}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+            - {name: secrets, mountPath: /secrets, readOnly: true}
+            - {name: ca, mountPath: /ca}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: ldap-bootstrap}
+        - name: secrets
+          secret: {secretName: ldap-passwords, defaultMode: 0440}   # group-readable (fsGroup 389), not world-readable
+        - name: ca
+          configMap: {name: sandbox-ca}
+        - name: tmp
+          emptyDir: {}

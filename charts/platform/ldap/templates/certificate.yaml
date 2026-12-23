@@ -1,0 +1,9 @@
+# LDAPS server certificate (imported into the 389-DS NSS database at startup;
+# Reloader restarts the pod when cert-manager renews it).
+{{ include "lib.certificate" (dict "ctx" . "name" "ldap" "secretName" "ldap-tls"
+     "commonName" (printf "ldap.%s.svc" .Release.Namespace)
+     "dnsNames" (list "ldap" (printf "ldap.%s" .Release.Namespace) (printf "ldap.%s.svc" .Release.Namespace)
+                      (printf "ldap.%s.svc.cluster.local" .Release.Namespace) (printf "ldap-0.ldap-headless.%s.svc.cluster.local" .Release.Namespace)
+                      (printf "ldap.%s" .Values.global.domain))
+     "algorithm" "RSA" "size" 3072
+     "annotations" (dict "argocd.argoproj.io/sync-wave" "-1")) }}

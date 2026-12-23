@@ -1,0 +1,56 @@
+# AppProjects = guard rails: which repos an Application may use, where it may deploy,
+# and which cluster-scoped kinds it may create.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  description: Shared infrastructure (Traefik config, PKI, Vault, External Secrets, LDAP, monitoring, object storage, Argo CD)
+  sourceRepos:
+    - {{ .Values.git.repoURL }}
+    - https://charts.jetstack.io
+    - https://helm.releases.hashicorp.com
+    - https://charts.external-secrets.io
+    - https://prometheus-community.github.io/helm-charts
+    - https://seaweedfs.github.io/seaweedfs/helm
+    - https://stakater.github.io/stakater-charts
+    - https://argoproj.github.io/argo-helm
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: product
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  description: OpenSearch operator + one OpenSearch stack per environment
+  sourceRepos:
+    - {{ .Values.git.repoURL }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: opensearch-operator
+    {{- range .Values.environments }}
+    - server: https://kubernetes.default.svc
+      namespace: opensearch-{{ . }}
+    {{- end }}
+    - server: https://kubernetes.default.svc
+      namespace: argocd           # child Applications live in the argocd namespace
+  clusterResourceWhitelist:
+    - {group: "", kind: Namespace}
+    - {group: apiextensions.k8s.io, kind: CustomResourceDefinition}
+    - {group: rbac.authorization.k8s.io, kind: ClusterRole}
+    - {group: rbac.authorization.k8s.io, kind: ClusterRoleBinding}
+    - {group: admissionregistration.k8s.io, kind: ValidatingWebhookConfiguration}
+    - {group: admissionregistration.k8s.io, kind: MutatingWebhookConfiguration}
+  # ResourceQuota/LimitRange are allowed: each environment chart declares its own budget
+  # (reviewed in Git like everything else).

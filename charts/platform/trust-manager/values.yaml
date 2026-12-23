@@ -1,0 +1,25 @@
+global:
+  domain: sandbox.home.arpa
+
+# ---------------------------------------------------------------------------
+# trust-manager - https://cert-manager.io/docs/trust/trust-manager/
+# Separate Application (after cert-manager): its webhook certificate is issued by
+# cert-manager, whose own webhook must already answer.
+# ---------------------------------------------------------------------------
+trust-manager:
+  replicaCount: 2
+  podDisruptionBudget: {enabled: true, minAvailable: 1}
+  crds:
+    enabled: true
+    keep: true
+  app:
+    trust:
+      namespace: cert-manager        # Bundle sources are read from this namespace only
+    minTLSVersion: VersionTLS13
+    metrics:
+      service:
+        servicemonitor:
+          enabled: true
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 256Mi}

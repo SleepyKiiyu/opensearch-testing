@@ -1,0 +1,49 @@
+global:
+  domain: sandbox.home.arpa
+
+# ---------------------------------------------------------------------------
+# External Secrets Operator - https://external-secrets.io/latest/
+# Design: no ClusterSecretStore. Each namespace has its own SecretStore "vault" that logs
+# in to Vault with that namespace's ServiceAccount (charts/lib "lib.secretStore"), so a
+# namespace can only read the Vault paths of its own role. See docs/external-secrets.md.
+# ---------------------------------------------------------------------------
+external-secrets:
+  installCRDs: true
+  crds:
+    createClusterSecretStore: true
+    createClusterExternalSecret: true
+  replicaCount: 2
+  leaderElect: true                 # 2 replicas: one active, one standby
+  concurrent: 2
+  log:
+    level: info
+  podDisruptionBudget: {enabled: true, minAvailable: 1}
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  serviceMonitor:
+    enabled: true
+  webhook:
+    replicaCount: 2
+    # The webhook shuts itself down if its certificate is not valid "now + lookahead".
+    # Rule: certificate renewBefore (720h) > lookaheadInterval, otherwise a fresh 90-day
+    # certificate already fails the check (default lookahead = 2160h = the whole lifetime).
+    lookaheadInterval: 168h
+    podDisruptionBudget: {enabled: true, minAvailable: 1}
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+    serviceMonitor:
+      enabled: true
+    certManager:                    # webhook TLS issued by the lab CA instead of a self-signed one
+      enabled: true
+      cert:
+        create: true
+        issuerRef:
+          group: cert-manager.io
+          kind: ClusterIssuer
+          name: sandbox-ca
+        duration: 2160h
+        renewBefore: 720h
+  certController:
+    create: false                   # not needed: cert-manager issues the webhook certificate

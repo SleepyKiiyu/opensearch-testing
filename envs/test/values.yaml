@@ -1,0 +1,35 @@
+# =============================================================================================
+# Environment "test" - overrides of charts/product/opensearch-stack/values.yaml
+# Topology: 3 nodes with every role (cluster_manager + data + ingest). Cheap, still HA:
+# quorum of 3 cluster-manager-eligible nodes, 1 replica per shard.
+# =============================================================================================
+global:
+  restartedAt: "2026-12-22T19:52:21Z"        # change + commit + make push = rolling restart of the nodes
+
+opensearch-cluster:
+  cluster:
+    nodePools:
+      - component: nodes
+        replicas: 3
+        diskSize: "10Gi"
+        roles: [cluster_manager, data, ingest]
+        jvm: -Xms1g -Xmx1g                      # heap = 50% of the memory limit (rest: page cache)
+        resources:
+          requests: {cpu: 500m, memory: 2Gi}
+          limits: {memory: 2Gi}               # no CPU limit (avoid CFS throttling of the JVM)
+    dashboards:
+      replicas: 1
+
+opensearchConfig:
+  retention:
+    appLogs: 3d                               # ISM: delete app-logs backing indices after
+    auditLogs: 7d
+  rollover:
+    minSize: 1gb
+    minAge: 1d
+  snapshots:
+    schedule: "0 */6 * * *"                   # every 6 hours
+    keep: 8
+
+quota:
+  hard: {requests.cpu: "4", requests.memory: 10Gi, limits.memory: 12Gi, persistentvolumeclaims: "10", requests.storage: 60Gi}

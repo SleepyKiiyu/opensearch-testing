@@ -1,0 +1,55 @@
+# Passed by the platform Application (argocd/root/values.yaml)
+global:
+  domain: sandbox.home.arpa
+
+# ---------------------------------------------------------------------------
+# CA hierarchy (see docs/pki.md)
+#   ClusterIssuer selfsigned -> sandbox-root-ca (offline-style root, 10y, P-384)
+#   ClusterIssuer sandbox-root -> sandbox-intermediate-ca (3y, P-384, pathLen 0)
+#   ClusterIssuer sandbox-ca   -> every leaf certificate (P-256, 90d, see charts/lib)
+# The root certificate is published in every namespace by the trust-manager app.
+# ---------------------------------------------------------------------------
+pki:
+  organization: Sandbox Lab
+  root:
+    commonName: Sandbox Root CA
+    duration: 87600h        # 10 years
+    algorithm: ECDSA
+    size: 384
+  intermediate:
+    commonName: Sandbox Intermediate CA
+    duration: 26280h        # 3 years
+    renewBefore: 4380h      # 6 months
+    algorithm: ECDSA
+    size: 384
+  issuer: sandbox-ca
+
+# ---------------------------------------------------------------------------
+# cert-manager - https://cert-manager.io/docs/  (chart values: https://artifacthub.io/packages/helm/cert-manager/cert-manager)
+# ---------------------------------------------------------------------------
+cert-manager:
+  crds:
+    enabled: true
+    keep: true                       # uninstalling the chart must not delete every Certificate
+  replicaCount: 2                    # leader election: one active, one hot standby
+  podDisruptionBudget: {enabled: true, minAvailable: 1}
+  enableCertificateOwnerRef: true    # deleting a Certificate also deletes its Secret
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  prometheus:
+    enabled: true
+    servicemonitor:
+      enabled: true                  # needs the Prometheus Operator CRDs (platform app "prometheus-crds")
+  webhook:
+    replicaCount: 2
+    podDisruptionBudget: {enabled: true, minAvailable: 1}
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+  cainjector:
+    replicaCount: 2
+    podDisruptionBudget: {enabled: true, minAvailable: 1}
+    resources:
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {memory: 256Mi}

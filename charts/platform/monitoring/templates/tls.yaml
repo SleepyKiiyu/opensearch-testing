@@ -1,0 +1,23 @@
+{{- $ns := .Release.Namespace -}}
+# Server certificates of the web endpoints (Prometheus, Alertmanager, Grafana).
+{{ include "lib.certificate" (dict "ctx" . "name" "prometheus" "secretName" "prometheus-tls"
+     "dnsNames" (list "kps-prometheus" (printf "kps-prometheus.%s.svc" $ns) (printf "kps-prometheus.%s.svc.cluster.local" $ns)
+                      "prometheus-operated" (printf "prometheus-operated.%s.svc" $ns) (printf "*.prometheus-operated.%s.svc" $ns) "localhost")
+     "ipAddresses" (list "127.0.0.1") "annotations" (dict "argocd.argoproj.io/sync-wave" "-1")) }}
+---
+{{ include "lib.certificate" (dict "ctx" . "name" "alertmanager" "secretName" "alertmanager-tls"
+     "dnsNames" (list "kps-alertmanager" (printf "kps-alertmanager.%s.svc" $ns) (printf "kps-alertmanager.%s.svc.cluster.local" $ns)
+                      "alertmanager-operated" (printf "alertmanager-operated.%s.svc" $ns) (printf "*.alertmanager-operated.%s.svc" $ns) "localhost")
+     "ipAddresses" (list "127.0.0.1") "annotations" (dict "argocd.argoproj.io/sync-wave" "-1")) }}
+---
+{{ include "lib.certificate" (dict "ctx" . "name" "grafana" "secretName" "grafana-tls"
+     "dnsNames" (list "grafana" (printf "grafana.%s.svc" $ns) (printf "grafana.%s.svc.cluster.local" $ns))
+     "annotations" (dict "argocd.argoproj.io/sync-wave" "-1")) }}
+---
+{{ include "lib.route" (dict "ctx" . "name" "grafana" "host" "grafana" "service" "grafana" "port" 80 "serverName" (printf "grafana.%s.svc" $ns)) }}
+---
+{{ include "lib.route" (dict "ctx" . "name" "prometheus" "host" "prometheus" "service" "kps-prometheus" "port" 9090
+     "serverName" (printf "kps-prometheus.%s.svc" $ns) "middlewares" (list (dict "name" "ops-basic-auth"))) }}
+---
+{{ include "lib.route" (dict "ctx" . "name" "alertmanager" "host" "alertmanager" "service" "kps-alertmanager" "port" 9093
+     "serverName" (printf "kps-alertmanager.%s.svc" $ns) "middlewares" (list (dict "name" "ops-basic-auth"))) }}

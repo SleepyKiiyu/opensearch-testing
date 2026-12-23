@@ -1,118 +1,73 @@
-# OpenSearch lab on Rancher Desktop. Every command is pinned to the rancher-desktop context.
+# OpenSearch production-grade lab - entry points. Everything is pinned to the rancher-desktop context.
+# After `make bootstrap`, Argo CD deploys everything from Git: change files, commit, `make push`.
 KCTX ?= rancher-desktop
 K    := kubectl --context $(KCTX)
-H    := helm --kube-context $(KCTX)
+ENV  ?= test
+NS   := opensearch-$(ENV)
+export KCTX ENV
 
-CERT_MANAGER_VERSION := v1.22.0
-VAULT_CHART_VERSION  := 0.35.0
-ESO_CHART_VERSION    := 3.0.0
-OPERATOR_VERSION     := 3.0.14
-
-.PHONY: help up repos cert-manager vault vault-seed eso ldap operator opensearch wait \
-        vault-restore tf-init tf-plan tf-apply tf-destroy smoke status dashboards api vault-ui ldap-search down
+.PHONY: help bootstrap push status apps resync os-api os-health os-curl restore-drill argocd-password vault-init vault-unseal vault-status \
+        os-api os-shell os-health dashboards-restart rolling-restart helm-deps lint
 
 help: ## Show targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
 
-up: repos cert-manager vault eso vault-seed ldap operator opensearch wait tf-apply smoke ## Build the whole lab
+# ---------------------------------------------------------------- bootstrap / GitOps
+bootstrap: ## One-time: Gitea + push + Argo CD + root Application
+	bootstrap/scripts/bootstrap.sh
 
-repos: ## Add/refresh Helm repositories
-	$(H) repo add jetstack https://charts.jetstack.io --force-update >/dev/null
-	$(H) repo add hashicorp https://helm.releases.hashicorp.com --force-update >/dev/null
-	$(H) repo add external-secrets https://charts.external-secrets.io --force-update >/dev/null
-	$(H) repo add opensearch-operator https://opensearch-project.github.io/opensearch-k8s-operator/ --force-update >/dev/null
-	$(H) repo update >/dev/null
+push: ## Push the current branch to Gitea and refresh Argo CD
+	bootstrap/scripts/push.sh
 
-cert-manager: ## Install cert-manager + lab CA (ClusterIssuer lab-ca)
-	$(H) upgrade --install cert-manager jetstack/cert-manager -n cert-manager --create-namespace \
-	  --version $(CERT_MANAGER_VERSION) --set crds.enabled=true --wait
-	$(K) apply -f k8s/cert-manager/ca.yaml
-	$(K) -n cert-manager wait certificate/lab-root-ca --for=condition=Ready --timeout=120s
+apps: ## Argo CD applications (sync + health)
+	@$(K) -n argocd get applications.argoproj.io -o custom-columns='NAME:.metadata.name,WAVE:.metadata.annotations.argocd\.argoproj\.io/sync-wave,SYNC:.status.sync.status,HEALTH:.status.health.status,MESSAGE:.status.operationState.message' | sort -k2 -n
 
-vault: ## Install Vault (dev mode)
-	$(H) upgrade --install vault hashicorp/vault -n vault --create-namespace \
-	  --version $(VAULT_CHART_VERSION) -f k8s/vault/values.yaml --wait
-	$(K) -n vault wait pod/vault-0 --for=condition=Ready --timeout=180s
+status: apps ## Applications + pods that are not Running/Completed
+	@echo; $(K) get pods -A --no-headers | grep -v -E 'Running|Completed' || echo "all pods Running/Completed"
 
-vault-seed: ## Configure Vault auth/policies + store lab secrets (re-run after a Vault restart)
-	scripts/vault-seed.sh
+resync: ## Terminate a stuck sync and resync on the latest commit: make resync APP=name
+	bootstrap/scripts/resync.sh $(APP)
 
-vault-restore: vault-seed tf-apply ## After a Vault pod restart: re-seed + push the new app-writer password
+argocd-password: ## Initial Argo CD admin password (break-glass account)
+	@$(K) -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 
-eso: ## Install External Secrets Operator + ClusterSecretStore "vault"
-	$(H) upgrade --install external-secrets external-secrets/external-secrets -n external-secrets --create-namespace \
-	  --version $(ESO_CHART_VERSION) --wait
-	$(K) apply -f k8s/external-secrets/cluster-secret-store.yaml
+# ---------------------------------------------------------------- Vault
+vault-init: ## One-time: init + unseal Vault, create the GitOps bootstrap role
+	bootstrap/scripts/vault-init.sh
 
-ldap: ## Deploy OpenLDAP (users/groups/passwords from Vault)
-	$(K) apply -f k8s/namespaces.yaml
-	$(K) apply -f k8s/ldap/externalsecrets.yaml
-	$(K) -n ldap wait externalsecret --all --for=condition=Ready --timeout=180s
-	$(K) apply -f k8s/ldap/openldap.yaml
-	$(K) -n ldap rollout status deploy/openldap --timeout=180s
+vault-unseal: ## Unseal every sealed Vault pod (after a pod / Rancher Desktop restart)
+	bootstrap/scripts/vault-unseal.sh
 
-operator: ## Install the OpenSearch operator
-	$(H) upgrade --install opensearch-operator opensearch-operator/opensearch-operator -n opensearch-operator \
-	  --create-namespace --version $(OPERATOR_VERSION) --wait
+vault-status: ## Seal status + Raft peers
+	@for p in vault-0 vault-1 vault-2; do printf "%s: " $$p; $(K) -n vault exec $$p -c vault -- vault status -format=json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print("initialized=%s sealed=%s ha_mode=%s" % (d["initialized"],d["sealed"],d.get("ha_mode")))' || echo unreachable; done
 
-opensearch: ## Certificates, secrets and the OpenSearchCluster (with Dashboards)
-	$(K) apply -f k8s/namespaces.yaml
-	$(K) apply -f k8s/opensearch/certificates.yaml
-	$(K) -n opensearch wait certificate --all --for=condition=Ready --timeout=120s
-	$(K) apply -f k8s/opensearch/externalsecrets.yaml
-	$(K) -n opensearch wait externalsecret --all --for=condition=Ready --timeout=180s
-	$(K) apply -f k8s/opensearch/cluster.yaml
+vault-root-token: ## Print the root token (break-glass only)
+	@python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/.config/opensearch-lab/vault-init.json")))["root_token"])'
 
-wait: ## Wait until the cluster is green and Dashboards is up
-	@echo "waiting for OpenSearch to become green (first start takes a few minutes)..."
-	@for i in $$(seq 1 120); do \
-	  s=$$($(K) -n opensearch get opensearchclusters.opensearch.org opensearch -o jsonpath='{.status.health}' 2>/dev/null); \
-	  [ "$$s" = "green" ] && break; sleep 10; done
-	$(K) -n opensearch get opensearchclusters.opensearch.org opensearch
-	$(K) -n opensearch rollout status deploy/opensearch-dashboards --timeout=600s
+# ---------------------------------------------------------------- OpenSearch operations (ENV=test|prod)
+os-api: ## Port-forward the OpenSearch REST API of ENV to localhost:9200
+	bootstrap/scripts/os.sh api $(ENV)
 
-tf-init: ## terraform init
-	cd terraform && terraform init -upgrade
+os-health: ## Cluster health, nodes and non-started shards of ENV
+	bootstrap/scripts/os.sh health $(ENV)
 
-tf-plan: tf-init ## terraform plan (roles, mappings, users, ISM, templates)
-	scripts/tf.sh plan
+os-curl: ## Call the REST API of ENV as admin: make os-curl ENV=test P=/_cat/indices?v
+	bootstrap/scripts/os.sh curl $(ENV) '$(P)'
 
-tf-apply: tf-init ## terraform apply
-	scripts/tf.sh apply -auto-approve
+restore-drill: ## Snapshot -> delete -> restore -> verify on ENV
+	bootstrap/scripts/os.sh restore-drill $(ENV)
 
-tf-destroy: ## terraform destroy
-	scripts/tf.sh destroy -auto-approve
+rolling-restart: ## GitOps rolling restart of ENV: sets global.restartedAt in envs/ENV/values.yaml, commits, pushes
+	sed -i 's/^  restartedAt: .*/  restartedAt: "$(shell date -u +%Y-%m-%dT%H:%M:%SZ)"        # change + commit + make push = rolling restart of the nodes/' envs/$(ENV)/values.yaml
+	git add envs/$(ENV)/values.yaml && git commit -q -m "ops: rolling restart of $(ENV)" && bootstrap/scripts/push.sh
+	@echo "Watch: kubectl -n $(NS) get events --field-selector involvedObject.name=$(ENV)-opensearch -w"
 
-smoke: ## End-to-end checks (TLS, LDAP users, roles, Dashboards login, no TF drift)
-	scripts/smoke.sh
+dashboards-restart: ## Restart OpenSearch Dashboards of ENV
+	$(K) -n $(NS) rollout restart deploy/$(ENV)-opensearch-dashboards
+	$(K) -n $(NS) rollout status deploy/$(ENV)-opensearch-dashboards --timeout=300s
 
-status: ## Overview of the lab
-	$(K) get pods -n cert-manager
-	$(K) get pods -n vault
-	$(K) get pods -n external-secrets
-	$(K) get pods -n opensearch-operator
-	$(K) get pods -n ldap
-	$(K) -n opensearch get opensearchclusters.opensearch.org,pods,certificate,externalsecret
+helm-deps: ## Build Helm dependencies of every local chart (for local helm template/lint)
+	@for c in charts/lib charts/platform/* charts/product/*; do [ -f $$c/Chart.yaml ] && helm dependency build $$c >/dev/null && echo "deps ok: $$c"; done; true
 
-dashboards: ## Port-forward Dashboards -> https://localhost:5601
-	$(K) -n opensearch port-forward svc/opensearch-dashboards 5601:5601
-
-api: ## Port-forward OpenSearch REST -> https://localhost:9200
-	$(K) -n opensearch port-forward svc/opensearch 9200:9200
-
-vault-ui: ## Port-forward Vault -> http://localhost:8200 (token: root)
-	$(K) -n vault port-forward svc/vault 8200:8200
-
-ldap-search: ## Dump LDAP users/groups (bound as the OpenSearch bind user)
-	$(K) -n ldap exec deploy/openldap -- sh -c 'ldapsearch -x -LLL -H ldap://localhost -D cn=opensearch-bind,dc=lab,dc=local -w "$$LDAP_READONLY_USER_PASSWORD" -b dc=lab,dc=local dn member'
-
-down: ## Remove everything from the cluster (keeps Rancher Desktop itself)
-	-$(K) delete -f k8s/opensearch/cluster.yaml --wait=true
-	-$(K) delete ns opensearch ldap --wait=true
-	-$(H) uninstall opensearch-operator -n opensearch-operator
-	-$(H) uninstall external-secrets -n external-secrets
-	-$(H) uninstall vault -n vault
-	-$(K) delete -f k8s/cert-manager/ca.yaml
-	-$(H) uninstall cert-manager -n cert-manager
-	-$(K) delete ns opensearch-operator external-secrets vault cert-manager
-	rm -f terraform/terraform.tfstate terraform/terraform.tfstate.backup
+lint: helm-deps ## helm lint every local chart
+	@for c in argocd/* charts/platform/* charts/product/*; do [ -f $$c/Chart.yaml ] && helm lint $$c --quiet >/dev/null && echo "lint ok: $$c" || echo "LINT FAILED: $$c"; done

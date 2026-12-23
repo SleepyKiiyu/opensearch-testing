@@ -1,0 +1,9 @@
+apiVersion: v2
+name: traefik-config
+description: Configuration of Rancher Desktop's bundled Traefik (HelmChartConfig) + TLS policy, security headers, private DNS zone, dashboard/Gitea routes
+type: application
+version: 1.0.0
+dependencies:
+  - name: lib
+    version: 1.0.0
+    repository: file://../../lib

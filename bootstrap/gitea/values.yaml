@@ -1,0 +1,74 @@
+# Gitea = in-cluster Git server, the source of truth Argo CD syncs from.
+# Installed by `make bootstrap` (NOT by Argo CD: Argo CD must not manage its own Git source).
+# Chart: gitea-charts/gitea 12.7.0 - https://gitea.com/gitea/helm-gitea
+replicaCount: 1                     # SQLite backend = single writer (HA needs PostgreSQL + shared storage)
+strategy:
+  type: Recreate
+
+image:
+  rootless: true                    # runs as uid 1000, no root in the container
+
+# Bundled databases/caches disabled: SQLite + in-memory cache is enough for one repo.
+postgresql-ha: {enabled: false}
+postgresql: {enabled: false}
+valkey-cluster: {enabled: false}
+valkey: {enabled: false}
+
+persistence:
+  enabled: true
+  size: 5Gi
+
+service:
+  # clusterIP "" = normal virtual IP. The chart default (None = headless) resolves to the
+  # pod IP, so port 22 would not be mapped to the container's 2222.
+  http:
+    type: ClusterIP
+    clusterIP: ""
+    port: 3000
+  ssh:
+    type: ClusterIP
+    clusterIP: ""
+    port: 22                        # Argo CD clones over SSH with a read-only deploy key
+
+gitea:
+  admin:
+    existingSecret: gitea-admin     # created by bootstrap (password kept in ~/.config/opensearch-lab/)
+    email: gitea-admin@sandbox.home.arpa
+    passwordMode: keepUpdated
+  config:
+    APP_NAME: sandbox git
+    database:
+      DB_TYPE: sqlite3
+    session:
+      PROVIDER: db
+    cache:
+      ADAPTER: memory
+    queue:
+      TYPE: level
+    server:
+      DOMAIN: git.sandbox.home.arpa
+      ROOT_URL: https://git.sandbox.home.arpa:8443/
+      SSH_DOMAIN: gitea-ssh.gitea.svc.cluster.local
+      SSH_PORT: 22
+      SSH_LISTEN_PORT: 2222
+    service:
+      DISABLE_REGISTRATION: true
+      REQUIRE_SIGNIN_VIEW: true
+    repository:
+      DEFAULT_PRIVATE: private
+    security:
+      INSTALL_LOCK: true
+      MIN_PASSWORD_LENGTH: 16
+    metrics:
+      ENABLED: true
+
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 512Mi}
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities: {drop: [ALL]}
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  seccompProfile: {type: RuntimeDefault}

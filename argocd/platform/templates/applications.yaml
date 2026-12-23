@@ -1,0 +1,84 @@
+{{- /*
+One Application per enabled component. Three source styles:
+  path:        wrapper chart in this Git repo (charts/platform/<x>)
+  chart:       upstream chart straight from a Helm repository
+  multiSource: upstream chart + value files from this Git repo ($values)
+Sync waves order the components; the root's Application health check makes each
+wave wait until the previous Applications are Healthy.
+*/ -}}
+{{- $g := .Values.global -}}
+{{- range $name, $c := .Values.components }}
+{{- if $c.enabled }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $name }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ $c.wave | quote }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  {{- if $c.multiSource }}
+  sources:
+    - repoURL: {{ $c.repoURL }}
+      chart: {{ $c.chart }}
+      targetRevision: {{ $c.version }}
+      helm:
+        releaseName: {{ $c.releaseName | default $name }}
+        valueFiles:
+          {{- range $c.valueFiles }}
+          - $values/{{ . }}
+          {{- end }}
+    - repoURL: {{ $g.git.repoURL }}
+      targetRevision: {{ $g.git.revision }}
+      ref: values
+  {{- else if $c.chart }}
+  source:
+    repoURL: {{ $c.repoURL }}
+    chart: {{ $c.chart }}
+    targetRevision: {{ $c.version }}
+    helm:
+      releaseName: {{ $c.releaseName | default $name }}
+      valuesObject: {{ toYaml ($c.values | default dict) | nindent 8 }}
+  {{- else }}
+  source:
+    repoURL: {{ $g.git.repoURL }}
+    targetRevision: {{ $g.git.revision }}
+    path: {{ $c.path }}
+    helm:
+      releaseName: {{ $c.releaseName | default $name }}
+      valuesObject:
+        global: {{ toYaml $g | nindent 10 }}
+  {{- end }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $c.namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply={{ $c.serverSideApply | default false }}
+      - SkipDryRunOnMissingResource=true
+      {{- range $c.syncOptions }}
+      - {{ . }}
+      {{- end }}
+    {{- with $c.podSecurity }}
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: {{ . }}
+        pod-security.kubernetes.io/warn: restricted
+        pod-security.kubernetes.io/audit: restricted
+    {{- end }}
+    retry:
+      limit: 20
+      backoff: {duration: 15s, factor: 2, maxDuration: 5m}
+  {{- with $c.ignoreDifferences }}
+  ignoreDifferences: {{ toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

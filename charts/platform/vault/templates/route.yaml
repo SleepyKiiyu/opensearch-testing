@@ -1,0 +1,2 @@
+# https://vault.<domain>:8443 -> Traefik -> vault-active:8200 (TLS verified with the lab CA)
+{{ include "lib.route" (dict "ctx" . "name" "vault" "host" "vault" "service" "vault-active" "port" 8200 "serverName" "vault-active.vault.svc") }}

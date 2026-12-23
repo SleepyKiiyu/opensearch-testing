@@ -1,0 +1,54 @@
+{{- /* LAB PATCH 1: cluster values may contain templates ({{ .Release.Name }}, {{ .Release.Namespace }},
+       {{ .Values.global.* }}), so one values.yaml serves every environment. */}}
+{{- $cluster := tpl (toYaml .Values.cluster) . | fromYaml }}
+{{- $clusterName := include "opensearch-cluster.cluster-name" . }}
+{{- $apiGroup := .Values.apiGroup | default "opensearch.org" }}
+---
+apiVersion: {{ $apiGroup }}/v1
+kind: OpenSearchCluster
+metadata:
+  name: {{ $clusterName }}
+  namespace: {{ .Release.Namespace }}
+  {{- with $cluster.annotations }}
+  annotations: {{ . | toYaml | nindent 4 }}
+  {{- end }}
+  labels: {{ include "opensearch-cluster.labels" . | nindent 4 }}
+spec:
+  {{- with $cluster.bootstrap }}
+  bootstrap: {{ . | toYaml | nindent 4 }}
+  {{- end }}
+  {{- with $cluster.confMgmt }}
+  confMgmt: {{ . | toYaml | nindent 4 }}
+  {{- end }}
+  {{- with $cluster.dashboards }}
+  dashboards:
+    {{- omit . "image" "version" | toYaml | nindent 4 }}
+    image: {{ .image }}:{{ default $.Chart.AppVersion .version }}
+    version: {{ default $.Chart.AppVersion .version }}
+  {{- end }}
+  {{- with $cluster.general }}
+  general:
+    {{- omit . "image" "serviceName" "version" | toYaml | nindent 4 }}
+    image: {{ .image }}:{{ default $.Chart.AppVersion .version }}
+    serviceName: {{ .serviceName | default $clusterName }}
+    version: {{ default $.Chart.AppVersion .version }}
+  {{- end }}
+  {{- with $cluster.initHelper }}
+  initHelper:
+    {{- omit . "image" | toYaml | nindent 4 }}
+    image: {{ .image }}:{{ .version }}
+  {{- end }}
+  {{- if $cluster.nodePools }}
+  nodePools:
+    {{- /* LAB PATCH 2: cluster.nodePoolDefaults is merged under every node pool (pool keys win). */}}
+    {{- range $cluster.nodePools }}
+    {{- $pool := mergeOverwrite (deepCopy ($cluster.nodePoolDefaults | default dict)) . }}
+    - {{ omit $pool "ingress" | toYaml | nindent 6 | trim }}
+    {{- end }}
+  {{- end }}
+  {{- /* LAB PATCH: pass security through unchanged (upstream lists TLS fields one by one and
+         misses newer CRD fields such as customFQDN, operatorClientCert, operatorClientServerName). */}}
+  {{- with $cluster.security }}
+  {{- /* null fields (tri-state booleans left unset by upstream defaults) are dropped, not sent */}}
+  security: {{ regexReplaceAll "(?m)^\\s*[A-Za-z]+: null\\n" (toYaml .) "" | nindent 4 }}
+  {{- end }}

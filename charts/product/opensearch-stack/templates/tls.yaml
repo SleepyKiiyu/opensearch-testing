@@ -1,0 +1,49 @@
+{{- $name := include "stack.name" . -}}
+{{- $ns := .Release.Namespace -}}
+{{- $o := .Values.security.organization -}}
+{{- $pools := list -}}
+{{- range (index .Values "opensearch-cluster" "cluster" "nodePools") }}{{ $pools = append $pools .component }}{{ end -}}
+{{- $nodeNames := list (printf "%s-discovery" $name) (printf "%s-bootstrap-0" $name) -}}
+{{- range $pools }}
+{{- $nodeNames = concat $nodeNames (list (printf "*.%s-%s" $name .) (printf "*.%s-%s.%s.svc" $name . $ns) (printf "*.%s-%s.%s.svc.cluster.local" $name . $ns)) }}
+{{- end }}
+# Node-to-node (transport, 9300). One certificate shared by all nodes; the operator trusts
+# CN=<cluster>-node through nodesDn. Keys must be unencrypted PKCS#8 for OpenSearch.
+{{ include "lib.certificate" (dict "ctx" . "name" (printf "%s-transport" $name) "secretName" (printf "%s-transport-tls" $name)
+     "commonName" (printf "%s-node" $name) "subject" (dict "organizations" (list $o))
+     "dnsNames" $nodeNames "encoding" "PKCS8"
+     "usages" (list "server auth" "client auth" "digital signature")
+     "annotations" (dict "argocd.argoproj.io/sync-wave" "-1")) }}
+---
+# REST API (9200)
+{{ include "lib.certificate" (dict "ctx" . "name" (printf "%s-http" $name) "secretName" (printf "%s-http-tls" $name)
+     "commonName" $name "subject" (dict "organizations" (list $o))
+     "dnsNames" (concat (list $name (printf "%s.%s" $name $ns) (printf "%s.%s.svc" $name $ns) (printf "%s.%s.svc.cluster.local" $name $ns) "localhost") $nodeNames)
+     "ipAddresses" (list "127.0.0.1") "encoding" "PKCS8"
+     "usages" (list "server auth" "client auth" "digital signature")
+     "annotations" (dict "argocd.argoproj.io/sync-wave" "-1")) }}
+---
+# Super-admin client certificate (operator / securityadmin). Must match tls.http.adminDn.
+{{ include "lib.certificate" (dict "ctx" . "name" (printf "%s-admin" $name) "secretName" (printf "%s-admin-cert" $name)
+     "commonName" (printf "%s-admin" $name) "subject" (dict "organizations" (list $o))
+     "encoding" "PKCS8" "usages" (list "client auth" "digital signature")
+     "annotations" (dict "argocd.argoproj.io/sync-wave" "-1")) }}
+---
+# OpenSearch Dashboards HTTPS (5601)
+{{ include "lib.certificate" (dict "ctx" . "name" (printf "%s-dashboards" $name) "secretName" (printf "%s-dashboards-tls" $name)
+     "dnsNames" (list (printf "%s-dashboards" $name) (printf "%s-dashboards.%s.svc" $name $ns) (printf "%s-dashboards.%s.svc.cluster.local" $name $ns))
+     "encoding" "PKCS8"
+     "annotations" (dict "argocd.argoproj.io/sync-wave" "-1")) }}
+---
+# Extra JVM options (read from config/jvm.options.d/): use the truststore with the lab CA
+# so the S3 client (snapshots) trusts SeaweedFS' certificate.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-jvm-options
+  namespace: {{ $ns }}
+data:
+  sandbox.options: |
+    -Djavax.net.ssl.trustStore=/usr/share/opensearch/config/truststore/cacerts
+    -Djavax.net.ssl.trustStorePassword=changeit
+    -Djavax.net.ssl.trustStoreType=PKCS12

@@ -1,0 +1,80 @@
+{{- $g := .Values.global -}}
+{{- define "product.syncPolicy" -}}
+syncPolicy:
+  automated:
+    prune: true
+    selfHeal: true
+  syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    - SkipDryRunOnMissingResource=true
+  retry:
+    limit: 20
+    backoff: {duration: 15s, factor: 2, maxDuration: 5m}
+{{- end -}}
+{{- with .Values.operator }}{{ if .enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opensearch-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ .wave | quote }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: product
+  source:
+    repoURL: {{ $g.git.repoURL }}
+    targetRevision: {{ $g.git.revision }}
+    path: {{ .path }}
+    helm:
+      releaseName: opensearch-operator
+      valueFiles: [values.yaml, values-lab.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .namespace }}
+  {{- include "product.syncPolicy" . | nindent 2 }}
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+{{- end }}{{ end }}
+{{- with .Values.stack }}{{ if .enabled }}
+{{- range $env := $g.environments }}
+---
+# OpenSearch stack for environment "{{ $env }}": cluster + Dashboards, Terraform config job,
+# log producer, tests. Values: charts/product/opensearch-stack/values.yaml + envs/{{ $env }}/values.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: product-{{ $env }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ $.Values.stack.wave | quote }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: product
+  source:
+    repoURL: {{ $g.git.repoURL }}
+    targetRevision: {{ $g.git.revision }}
+    path: {{ $.Values.stack.path }}
+    helm:
+      releaseName: {{ $env }}-opensearch
+      valueFiles:
+        - values.yaml
+        - ../../../envs/{{ $env }}/values.yaml
+      valuesObject:
+        global: {{ toYaml (merge (dict "environment" $env) $g) | nindent 10 }}
+        environment: {{ $env }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: opensearch-{{ $env }}
+  {{- include "product.syncPolicy" . | nindent 2 }}
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: baseline
+        pod-security.kubernetes.io/warn: restricted
+        lab/environment: {{ $env }}
+{{- end }}
+{{- end }}{{ end }}
