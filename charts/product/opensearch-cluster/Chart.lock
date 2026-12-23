@@ -1,0 +1,9 @@
+dependencies:
+- name: log-producer
+  repository: file://../log-producer
+  version: 1.0.0
+- name: lib
+  repository: file://../../lib
+  version: 1.0.0
+digest: sha256:2d8a5ba5a89a129019bdedb17394ea147ff7feda1be9db36afb60690df28ac66
+generated: "2026-12-23T22:14:41.518250805+01:00"

@@ -1,11 +1,12 @@
 enabled: true
+global: {}                        # environment, domain... come from the parent chart
 replicas: 2
 image: python:3.15.3-slim
 # Installed at start into an emptyDir (lab choice: no image build). Production: build an image.
 pip:
   packages: ["opensearch-py==3.2.0", "prometheus-client==0.27.0"]
 
-# Filled by the parent chart (opensearch-stack) defaults below:
+# Filled by the parent chart (opensearch-cluster) defaults below:
 opensearch:
   url: ""                         # default: https://<release>.<namespace>.svc:9200
   credentialsSecret: ""           # default: <release>-app-writer (keys username/password)

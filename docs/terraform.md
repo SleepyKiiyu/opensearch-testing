@@ -1,7 +1,7 @@
 # Terraform inside the cluster (OpenSearch configuration as code)
 
-Code: [`charts/product/opensearch-stack/files/terraform/`](../charts/product/opensearch-stack/files/terraform/) ·
-Kubernetes objects: [`templates/terraform.yaml`](../charts/product/opensearch-stack/templates/terraform.yaml)
+Code: [`charts/product/opensearch-cluster/files/terraform/`](../charts/product/opensearch-cluster/files/terraform/) ·
+Kubernetes objects: [`templates/terraform.yaml`](../charts/product/opensearch-cluster/templates/terraform.yaml)
 
 Docs: [OpenSearch provider 2.6.0](https://registry.terraform.io/providers/opensearch-project/opensearch/2.6.0/docs) ·
 [kubernetes backend](https://developer.hashicorp.com/terraform/language/backend/kubernetes)
@@ -68,4 +68,4 @@ kubectl -n opensearch-test logs -f job/drift-now
 
 Edit the `.tf` files or `opensearchConfig` values → commit → `make push`. The ConfigMap changes →
 the Job's checksum annotation changes → Argo CD re-runs the PostSync Job.
-Locally: `cd charts/product/opensearch-stack/files/terraform && terraform init -backend=false && terraform validate`.
+Locally: `cd charts/product/opensearch-cluster/files/terraform && terraform init -backend=false && terraform validate`.

@@ -7,7 +7,7 @@ operator:
   namespace: opensearch-operator
   path: charts/product/opensearch-operator
 
-stack:                        # one Application "product-<env>" per environment
+cluster:                      # one Application "product-<env>" per environment
   enabled: true
   wave: 1
-  path: charts/product/opensearch-stack
+  path: charts/product/opensearch-cluster

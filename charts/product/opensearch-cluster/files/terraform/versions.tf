@@ -1,5 +1,5 @@
 # OpenSearch configuration as code - runs INSIDE the cluster as an Argo CD PostSync Job
-# (charts/product/opensearch-stack/templates/terraform.yaml): no REST API ingress needed.
+# (charts/product/opensearch-cluster/templates/terraform.yaml): no REST API ingress needed.
 terraform {
   required_version = ">= 1.11"
   required_providers {

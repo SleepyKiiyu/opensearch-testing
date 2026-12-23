@@ -21,7 +21,7 @@ Two independent OpenSearch environments run side by side: **test** and **prod**.
 
 | Concern | How |
 |---|---|
-| OpenSearch 3.10.1 + Dashboards 3.10.0 | [opensearch-k8s-operator](https://github.com/opensearch-project/opensearch-k8s-operator) 3.0.0 (chart 3.0.14) + vendored `opensearch-cluster` chart 3.3.5 (patched, **every CRD field configurable**) |
+| OpenSearch 3.10.1 + Dashboards 3.10.0 | [opensearch-k8s-operator](https://github.com/opensearch-project/opensearch-k8s-operator) 3.0.0 (our minimal operator chart, derived from upstream 3.0.14) + our `opensearch-cluster` chart (one release per environment, `OpenSearchCluster` written explicitly in `templates/cluster.yaml`) |
 | Users, roles, role mappings, ISM, data stream, snapshots, audit, cluster settings | **Terraform inside the cluster** (Argo CD PostSync Job + hourly drift check), state in a Kubernetes Secret |
 | Authentication | LDAP (389-DS, FreeIPA layout, `dc=sandbox,dc=home,dc=arpa`) for OpenSearch, Dashboards, Vault, Grafana, Argo CD |
 | TLS | cert-manager: root CA (P-384) → intermediate → ECDSA P-256 leaves, 90 days; **TLS 1.3 only** everywhere |
@@ -107,7 +107,7 @@ kubectl -n vault exec -it vault-0 -c vault -- sh -c 'vault login -method=ldap us
 | `opensearch-readonly` | bob | `readonly_all` (read on `*`), `kibana_user`, `dashboards_read_only` | reads **every** index (incl. new ones, data streams); 403 on write/create/delete/settings/security; Dashboards read-only mode |
 | (none) | carol | — | authenticates, 403 on everything |
 
-See `charts/product/opensearch-stack/files/tests/run_tests.py` and `kubectl -n opensearch-test logs job/test-opensearch-tests`.
+See `charts/product/opensearch-cluster/files/tests/run_tests.py` and `kubectl -n opensearch-test logs job/test-opensearch-tests`.
 
 ## Repository layout
 
@@ -118,9 +118,8 @@ argocd/root|platform|product/    app-of-apps charts (Applications, AppProjects, 
 charts/lib/                      library chart: TLS route, certificate, Vault SecretStore
 charts/platform/<component>/     wrapper charts: cert-manager, trust-manager, vault, external-secrets, traefik-config,
                                  ldap, seaweedfs, monitoring
-charts/product/opensearch-operator/   vendored upstream chart 3.0.14 (+ values-lab.yaml)
-charts/product/opensearch-cluster/    vendored upstream chart 3.3.5 + LAB PATCHes + values.reference.yaml (every CRD field)
-charts/product/opensearch-stack/      one environment: cluster values, TLS, secrets, Terraform, tests, alerts, policies
+charts/product/opensearch-operator/   the operator: CRDs, Deployment, RBAC, webhook (minimal, from upstream 3.0.14)
+charts/product/opensearch-cluster/    one environment: OpenSearchCluster + Dashboards, TLS, secrets, Terraform, tests, alerts
 charts/product/log-producer/          Python application writing to the app-logs data stream
 envs/test|prod/values.yaml       per-environment overrides (topology, sizes, retention)
 docs/                            documentation
@@ -132,7 +131,7 @@ docs/                            documentation
 |---|---|---|---|
 | OpenSearch / Dashboards | 3.10.1 / 3.10.0 | Argo CD | 3.6.7 (chart 10.20.13) |
 | OpenSearch operator | 3.0.0 (chart 3.0.14) | Vault | 2.2.2 (chart 0.35.0) |
-| opensearch-cluster chart | 3.3.5 (vendored) | External Secrets | 3.0.0 |
+| Operator CRDs | from upstream chart 3.0.14 | External Secrets | 3.0.0 |
 | Prometheus exporter plugin | 3.10.1.0 | cert-manager / trust-manager | 1.22.0 / 0.26.0 |
 | Terraform / OpenSearch provider | 1.17.3 / 2.6.0 | kube-prometheus-stack | 96.9.3 |
 | 389-DS | 2.6.1 (c9s, pinned by digest) | SeaweedFS | 4.59 |

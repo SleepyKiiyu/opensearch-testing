@@ -1,4 +1,4 @@
-{{- $name := include "stack.name" . -}}
+{{- $name := include "cluster.name" . -}}
 {{- $c := .Values.opensearchConfig -}}
 {{- $ns := .Release.Namespace -}}
 # Terraform runs inside the cluster: reaches OpenSearch through its Service (no REST ingress),
@@ -38,8 +38,8 @@ metadata:
   namespace: {{ $ns }}
 data:
 {{ (.Files.Glob "files/terraform/*.tf").AsConfig | indent 2 }}
-{{- define "stack.terraformPod" -}}
-{{- $name := include "stack.name" .ctx -}}
+{{- define "cluster.terraformPod" -}}
+{{- $name := include "cluster.name" .ctx -}}
 {{- $c := .ctx.Values.opensearchConfig -}}
 serviceAccountName: {{ $name }}-terraform
 restartPolicy: {{ .restartPolicy }}
@@ -60,9 +60,9 @@ containers:
     env:
       - {name: HOME, value: /tmp}
       - {name: TF_IN_AUTOMATION, value: "true"}
-      - {name: TF_VAR_environment, value: {{ include "stack.env" .ctx | quote }}}
-      - {name: TF_VAR_opensearch_url, value: "https://{{ include "stack.osHost" .ctx }}:9200"}
-      - {name: TF_VAR_opensearch_version, value: {{ index .ctx.Values "opensearch-cluster" "cluster" "general" "version" | quote }}}
+      - {name: TF_VAR_environment, value: {{ include "cluster.env" .ctx | quote }}}
+      - {name: TF_VAR_opensearch_url, value: "https://{{ include "cluster.osHost" .ctx }}:9200"}
+      - {name: TF_VAR_opensearch_version, value: {{ .ctx.Values.opensearch.version | quote }}}
       - {name: TF_VAR_retention_app_logs, value: {{ $c.retention.appLogs | quote }}}
       - {name: TF_VAR_retention_audit_logs, value: {{ $c.retention.auditLogs | quote }}}
       - {name: TF_VAR_rollover_min_size, value: {{ $c.rollover.minSize | quote }}}
@@ -115,7 +115,7 @@ spec:
       annotations:
         checksum/terraform: {{ (.Files.Glob "files/terraform/*.tf").AsConfig | sha256sum }}
     spec:
-      {{- include "stack.terraformPod" (dict "ctx" . "restartPolicy" "Never" "command" "terraform apply -input=false -no-color -auto-approve") | nindent 6 }}
+      {{- include "cluster.terraformPod" (dict "ctx" . "restartPolicy" "Never" "command" "terraform apply -input=false -no-color -auto-approve") | nindent 6 }}
 {{- if $c.driftCheck.enabled }}
 ---
 # Drift detection: plan -detailed-exitcode exits 2 when the live config differs from Git
@@ -135,5 +135,5 @@ spec:
       backoffLimit: 0
       template:
         spec:
-          {{- include "stack.terraformPod" (dict "ctx" . "restartPolicy" "Never" "command" "terraform plan -input=false -no-color -lock=false -detailed-exitcode") | nindent 10 }}
+          {{- include "cluster.terraformPod" (dict "ctx" . "restartPolicy" "Never" "command" "terraform plan -input=false -no-color -lock=false -detailed-exitcode") | nindent 10 }}
 {{- end }}

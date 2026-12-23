@@ -31,7 +31,7 @@ the stack chart ships its own ServiceMonitor (CA verified, one target per node v
 
 ## Alert rules (35)
 
-Per environment (`charts/product/opensearch-stack/templates/alerts.yaml`, label `environment`):
+Per environment (`charts/product/opensearch-cluster/templates/alerts.yaml`, label `environment`):
 
 | Alert | Condition |
 |---|---|

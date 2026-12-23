@@ -1,54 +1,195 @@
-{{- /* LAB PATCH 1: cluster values may contain templates ({{ .Release.Name }}, {{ .Release.Namespace }},
-       {{ .Values.global.* }}), so one values.yaml serves every environment. */}}
-{{- $cluster := tpl (toYaml .Values.cluster) . | fromYaml }}
-{{- $clusterName := include "opensearch-cluster.cluster-name" . }}
-{{- $apiGroup := .Values.apiGroup | default "opensearch.org" }}
----
-apiVersion: {{ $apiGroup }}/v1
+{{- $name := include "cluster.name" . -}}
+{{- $env := include "cluster.env" . -}}
+{{- $os := .Values.opensearch -}}
+{{- $db := .Values.dashboards -}}
+{{- $org := .Values.security.organization -}}
+{{- $osConfig := "/usr/share/opensearch/config" -}}
+{{- $dbConfig := "/usr/share/opensearch-dashboards/config" -}}
+# =============================================================================================
+# The OpenSearchCluster. The operator turns it into: one StatefulSet + headless Service per node
+# pool, the cluster Service <name>:9200, the bootstrap pod, the securityadmin Job, the Dashboards
+# Deployment + Service; and it runs rolling restarts, upgrades and scaling.
+# Values (values.yaml, envs/<env>/values.yaml) = what you tune. This file = how it is wired.
+# =============================================================================================
+apiVersion: opensearch.org/v1
 kind: OpenSearchCluster
 metadata:
-  name: {{ $clusterName }}
+  name: {{ $name }}
   namespace: {{ .Release.Namespace }}
-  {{- with $cluster.annotations }}
-  annotations: {{ . | toYaml | nindent 4 }}
-  {{- end }}
-  labels: {{ include "opensearch-cluster.labels" . | nindent 4 }}
+  labels:
+    app.kubernetes.io/name: opensearch
+    app.kubernetes.io/instance: {{ $name }}
+    app.kubernetes.io/version: {{ $os.version | quote }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
 spec:
-  {{- with $cluster.bootstrap }}
-  bootstrap: {{ . | toYaml | nindent 4 }}
-  {{- end }}
-  {{- with $cluster.confMgmt }}
-  confMgmt: {{ . | toYaml | nindent 4 }}
-  {{- end }}
-  {{- with $cluster.dashboards }}
-  dashboards:
-    {{- omit . "image" "version" | toYaml | nindent 4 }}
-    image: {{ .image }}:{{ default $.Chart.AppVersion .version }}
-    version: {{ default $.Chart.AppVersion .version }}
-  {{- end }}
-  {{- with $cluster.general }}
+  # --- every OpenSearch node ------------------------------------------------------------------
   general:
-    {{- omit . "image" "serviceName" "version" | toYaml | nindent 4 }}
-    image: {{ .image }}:{{ default $.Chart.AppVersion .version }}
-    serviceName: {{ .serviceName | default $clusterName }}
-    version: {{ default $.Chart.AppVersion .version }}
-  {{- end }}
-  {{- with $cluster.initHelper }}
-  initHelper:
-    {{- omit . "image" | toYaml | nindent 4 }}
-    image: {{ .image }}:{{ .version }}
-  {{- end }}
-  {{- if $cluster.nodePools }}
+    image: {{ $os.image }}:{{ $os.version }}
+    version: {{ $os.version }}
+    serviceName: {{ $name }}           # REST API: https://<name>.<namespace>.svc:9200
+    httpPort: 9200
+    setVMMaxMapCount: false            # vm.max_map_count is a node setting (no privileged init container)
+    drainDataNodes: {{ $os.drainDataNodes }}
+    pluginsList: {{- toYaml $os.plugins | nindent 6 }}
+    # S3 credentials (Vault -> ExternalSecret <name>-s3-keystore) -> OpenSearch keystore
+    keystore:
+      - secret: {name: {{ $name }}-s3-keystore}
+        keyMappings:
+          accessKey: s3.client.default.access_key
+          secretKey: s3.client.default.secret_key
+    # Snapshot repository "snapshots", registered by the operator (policy: Terraform)
+    snapshotRepositories:
+      - name: snapshots
+        type: s3
+        settings:
+          bucket: opensearch-{{ $env }}-snapshots
+          base_path: {{ $name }}
+          # Async operations (deletes...) default to the AWS CRT client, which has its own native
+          # TLS stack (ignores the JVM truststore) and fails against SeaweedFS ("bad record MAC").
+          # "netty" uses the JVM TLS stack + our truststore.
+          s3_async_client_type: netty
+    additionalVolumes:
+      - name: sandbox-ca               # lab root CA (trust-manager ConfigMap): trust for LDAPS + S3
+        path: {{ $osConfig }}/sandbox-ca
+        configMap: {name: sandbox-ca}
+      - name: truststore               # JVM truststore = JDK CAs + lab CA (init container "truststore")
+        path: {{ $osConfig }}/truststore
+        emptyDir: {}
+      - name: jvm-options              # tells the JVM to use that truststore (ConfigMap in tls.yaml)
+        path: {{ $osConfig }}/jvm.options.d/sandbox.options
+        subPath: sandbox.options
+        configMap: {name: {{ $name }}-jvm-options}
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile: {type: RuntimeDefault}
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+    # opensearch.yml = values (opensearch.settings) + the S3 client used by the snapshots
+    additionalConfig:
+      {{- $s3 := dict
+            "s3.client.default.endpoint" .Values.snapshots.endpoint
+            "s3.client.default.protocol" "https"
+            "s3.client.default.path_style_access" "true"
+            "s3.client.default.region" "us-east-1" }}
+      {{- merge $s3 $os.settings | toYaml | nindent 6 }}
+
+  # --- node pools (envs/<env>/values.yaml) + what every pool gets (cluster.poolDefaults) -------
   nodePools:
-    {{- /* LAB PATCH 2: cluster.nodePoolDefaults is merged under every node pool (pool keys win). */}}
-    {{- range $cluster.nodePools }}
-    {{- $pool := mergeOverwrite (deepCopy ($cluster.nodePoolDefaults | default dict)) . }}
-    - {{ omit $pool "ingress" | toYaml | nindent 6 | trim }}
+    {{- range $os.nodePools }}
+    - {{ mergeOverwrite (include "cluster.poolDefaults" $ | fromYaml) . | toYaml | nindent 6 | trim }}
     {{- end }}
-  {{- end }}
-  {{- /* LAB PATCH: pass security through unchanged (upstream lists TLS fields one by one and
-         misses newer CRD fields such as customFQDN, operatorClientCert, operatorClientServerName). */}}
-  {{- with $cluster.security }}
-  {{- /* null fields (tri-state booleans left unset by upstream defaults) are dropped, not sent */}}
-  security: {{ regexReplaceAll "(?m)^\\s*[A-Za-z]+: null\\n" (toYaml .) "" | nindent 4 }}
-  {{- end }}
+
+  # --- bootstrap pod: temporary cluster manager while a NEW cluster forms ----------------------
+  bootstrap:
+    jvm: {{ $os.bootstrap.jvm }}
+    resources: {{- toYaml $os.bootstrap.resources | nindent 6 }}
+
+  # --- operator init containers: "init" (chown of the data volume) and "keystore" -------------
+  # chown needs root: everything dropped except CHOWN (allowed by Pod Security "baseline").
+  initHelper:
+    image: {{ $os.initHelper.image }}:{{ $os.initHelper.version }}
+    version: {{ $os.initHelper.version | quote }}
+    resources: {{- toYaml $os.initHelper.resources | nindent 6 }}
+    securityContext:
+      runAsUser: 0
+      runAsNonRoot: false
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL], add: [CHOWN]}
+      seccompProfile: {type: RuntimeDefault}
+
+  # --- scale-down: the operator moves the shards off a node before removing it ----------------
+  confMgmt:
+    smartScaler: true
+
+  # --- security: certificates from cert-manager (tls.yaml), secrets from Vault (secrets.yaml) --
+  security:
+    config:
+      adminCredentialsSecret: {name: {{ $name }}-admin-credentials}  # "admin" user; the operator copies it to <name>-admin-password
+      adminSecret: {name: {{ $name }}-admin-cert}                    # super-admin client certificate (securityadmin)
+      securityConfigSecret: {name: {{ $name }}-securityconfig}       # config.yml (LDAP) + internal_users.yml
+      updateJob:
+        resources: {{- toYaml $os.securityJobResources | nindent 10 }}
+    tls:
+      transport:                       # node-to-node (9300): one certificate shared by all nodes
+        generate: false
+        perNode: false
+        secret: {name: {{ $name }}-transport-tls}
+        nodesDn: ["CN={{ $name }}-node,O={{ $org }}"]
+      http:                            # REST API (9200); hot reload of renewed certificates (3.x default)
+        generate: false
+        secret: {name: {{ $name }}-http-tls}
+        adminDn: ["CN={{ $name }}-admin,O={{ $org }}"]
+
+  # --- OpenSearch Dashboards ------------------------------------------------------------------
+  dashboards:
+    enable: {{ $db.enabled }}
+    image: {{ $db.image }}:{{ $db.version }}
+    version: {{ $db.version }}
+    replicas: {{ $db.replicas }}
+    resources: {{- toYaml $db.resources | nindent 6 }}
+    opensearchCredentialsSecret: {name: {{ $name }}-kibanaserver}   # Dashboards server account
+    tls:
+      enable: true
+      generate: false
+      secret: {name: {{ $name }}-dashboards-tls}
+    env:
+      - name: COOKIE_PASSWORD          # shared by all replicas: sessions survive a replica switch
+        valueFrom: {secretKeyRef: {name: {{ $name }}-dashboards-cookie, key: password}}
+    additionalVolumes:
+      - name: sandbox-ca
+        path: {{ $dbConfig }}/sandbox-ca
+        configMap: {name: sandbox-ca}
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      fsGroup: 1000
+      seccompProfile: {type: RuntimeDefault}
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+    # opensearch_dashboards.yml = values (dashboards.settings) + CA file + cookie key
+    additionalConfig:
+      {{- $wiring := dict
+            "opensearch.ssl.certificateAuthorities" (printf "[\"%s/sandbox-ca/ca.crt\"]" $dbConfig)
+            "opensearch_security.cookie.password" "${COOKIE_PASSWORD}" }}
+      {{- merge $wiring $db.settings | toYaml | nindent 6 }}
+
+{{- /* Added to every node pool; a pool in the values can override any of these fields. */}}
+{{- define "cluster.poolDefaults" -}}
+annotations:
+  lab/restarted-at: {{ .Values.global.restartedAt | quote }}   # rolling restart trigger (values: global.restartedAt)
+pdb:                                   # voluntary disruptions (drain, upgrade): one node at a time
+  enable: true
+  maxUnavailable: 1
+topologySpreadConstraints:             # spread the pods across Kubernetes nodes when there are several
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels: {opensearch.org/opensearch-cluster: {{ include "cluster.name" . }}}
+initContainers:
+  - name: truststore                   # JDK CAs + lab root CA -> emptyDir "truststore"
+    image: {{ .Values.opensearch.image }}:{{ .Values.opensearch.version }}
+    command: [/bin/sh, -ec]
+    args:
+      - >-
+        cp /usr/share/opensearch/jdk/lib/security/cacerts /truststore/cacerts &&
+        chmod 600 /truststore/cacerts &&
+        /usr/share/opensearch/jdk/bin/keytool -importcert -noprompt -alias sandbox-root-ca
+        -file /sandbox-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 256Mi}
+    volumeMounts:
+      - {name: truststore, mountPath: /truststore}
+      - {name: sandbox-ca, mountPath: /sandbox-ca}
+{{- end }}
