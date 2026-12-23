@@ -178,6 +178,6 @@ sync revert it (`make resync APP=product-$ENV`). See [terraform.md](terraform.md
 
 1. `argocd/root/values.yaml` → `environments: [test, prod, staging]`.
 2. `envs/staging/values.yaml` (copy test).
-3. SeaweedFS bucket list (`charts/platform/seaweedfs/values.yaml` → `createBuckets`), NetworkPolicy
-   allow-lists (ldap, seaweedfs) and the `AppProject` (automatic from `environments`).
+3. SeaweedFS bucket list (`charts/platform/seaweedfs/values.yaml` → `createBuckets`); the `AppProject`
+   is automatic (from `environments`).
 4. Commit + `make push`: Vault creates the new secrets and roles, Argo CD creates `product-staging`.

@@ -274,25 +274,3 @@ tests:
 # ---------------------------------------------------------------------------------------------
 log-producer:
   enabled: true
-
-# ---------------------------------------------------------------------------------------------
-# NetworkPolicies: default deny ingress into the environment namespace, then explicit allows.
-# (Pods of the namespace - nodes, Dashboards, producer, Jobs - can always talk to each other.)
-# ---------------------------------------------------------------------------------------------
-networkPolicy:
-  enabled: true
-  rules:
-    - {name: operator, namespaces: [opensearch-operator], ports: [9200]}          # operator -> REST API
-    - {name: prometheus, namespaces: [monitoring], ports: [9200, 8000]}            # exporter + producer metrics
-    - {name: traefik, namespaces: [kube-system], ports: [5601]}                    # Dashboards ingress
-
-# ---------------------------------------------------------------------------------------------
-# Namespace budget. LimitRange = defaults for containers declared without resources;
-# ResourceQuota = hard ceiling for the whole environment (sized per environment in envs/).
-# ---------------------------------------------------------------------------------------------
-quota:
-  enabled: true
-  hard: {}                             # set per environment
-limitRange:
-  default: {memory: 512Mi}
-  defaultRequest: {cpu: 50m, memory: 128Mi}

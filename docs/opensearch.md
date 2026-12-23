@@ -40,7 +40,7 @@ OpenSearchCluster (CRD) ── opensearch-k8s-operator 3.0.0 ──► StatefulS
 charts/product/opensearch-stack ──► Certificates (cert-manager) · ExternalSecrets (Vault) · route (Traefik)
                                     Terraform Job ─► REST API: roles, mappings, users, ISM, data stream,
                                                      snapshot policy, audit config, cluster settings
-                                    tests Job · ServiceMonitor · PrometheusRule · NetworkPolicies · quota
+                                    tests Job · ServiceMonitor · PrometheusRule
 ```
 
 The operator owns the **cluster lifecycle**. Since v3 the operator's auxiliary CRDs
@@ -233,8 +233,8 @@ Docs: [snapshot & restore](https://docs.opensearch.org/3.10/tuning-your-cluster/
   Rancher Desktop VM); no privileged sysctl init container.
 - The operator's `init` helper (`chown` of the data volume) runs as root with **only `CHOWN`**.
 - Namespace Pod Security: `baseline` enforced, `restricted` warned.
-- NetworkPolicies: default-deny ingress; allowed in: same namespace, operator (9200), Prometheus
-  (9200, 8000), Traefik (5601). See [security.md](security.md).
+- No NetworkPolicies in this lab (any pod can reach the REST API, still TLS + authentication).
+  See [security.md](security.md).
 
 ---
 

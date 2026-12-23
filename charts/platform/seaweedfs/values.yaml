@@ -52,10 +52,3 @@ seaweedfs:
     resources:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {memory: 1Gi}
-
-# Ingress allowed into the seaweedfs namespace (default deny)
-networkPolicy:
-  enabled: true
-  rules:
-    - {name: s3-clients, namespaces: [opensearch-test, opensearch-prod, kube-system], ports: [9443]}
-    - {name: metrics, namespaces: [monitoring], ports: [9324]}

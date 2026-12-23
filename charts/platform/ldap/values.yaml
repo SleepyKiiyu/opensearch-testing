@@ -35,9 +35,3 @@ directory:
     grafana-viewers:     [bob]
   # Service (bind) accounts under cn=sysaccounts,cn=etc - one per consumer (least privilege)
   sysaccounts: [opensearch, grafana, argocd, vault]
-
-# Ingress allowed into the ldap namespace (default deny). 3636 = LDAPS container port.
-networkPolicy:
-  enabled: true
-  rules:
-    - {name: ldap-clients, namespaces: [opensearch-test, opensearch-prod, vault, monitoring, argocd], ports: [3636]}

@@ -1,3 +1,0 @@
-{{- if .Values.networkPolicy.enabled }}
-{{ include "lib.networkPolicies" (dict "ctx" . "rules" .Values.networkPolicy.rules) }}
-{{- end }}

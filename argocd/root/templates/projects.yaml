@@ -52,5 +52,3 @@ spec:
     - {group: rbac.authorization.k8s.io, kind: ClusterRoleBinding}
     - {group: admissionregistration.k8s.io, kind: ValidatingWebhookConfiguration}
     - {group: admissionregistration.k8s.io, kind: MutatingWebhookConfiguration}
-  # ResourceQuota/LimitRange are allowed: each environment chart declares its own budget
-  # (reviewed in Git like everything else).

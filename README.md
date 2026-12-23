@@ -16,7 +16,7 @@ Two independent OpenSearch environments run side by side: **test** and **prod**.
                                               opensearch-operator (3.0.0, once per cluster)
                                               product-test / product-prod  (namespaces opensearch-test / opensearch-prod)
                                                  OpenSearchCluster + Dashboards ─► Terraform Job ─► tests Job
-                                                 log-producer (Python) · alerts · NetworkPolicies · quota
+                                                 log-producer (Python) · alerts
 ```
 
 | Concern | How |
@@ -115,14 +115,14 @@ See `charts/product/opensearch-stack/files/tests/run_tests.py` and `kubectl -n o
 Makefile                         entry points (make help)
 bootstrap/                       one-time install: Gitea, Argo CD values, root app, scripts (vault-init, push, os.sh...)
 argocd/root|platform|product/    app-of-apps charts (Applications, AppProjects, sync waves)
-charts/lib/                      library chart: TLS route, certificate, Vault SecretStore, NetworkPolicies
+charts/lib/                      library chart: TLS route, certificate, Vault SecretStore
 charts/platform/<component>/     wrapper charts: cert-manager, trust-manager, vault, external-secrets, traefik-config,
                                  ldap, seaweedfs, monitoring
 charts/product/opensearch-operator/   vendored upstream chart 3.0.14 (+ values-lab.yaml)
 charts/product/opensearch-cluster/    vendored upstream chart 3.3.5 + LAB PATCHes + values.reference.yaml (every CRD field)
 charts/product/opensearch-stack/      one environment: cluster values, TLS, secrets, Terraform, tests, alerts, policies
 charts/product/log-producer/          Python application writing to the app-logs data stream
-envs/test|prod/values.yaml       per-environment overrides (topology, sizes, retention, quota)
+envs/test|prod/values.yaml       per-environment overrides (topology, sizes, retention)
 docs/                            documentation
 ```
 

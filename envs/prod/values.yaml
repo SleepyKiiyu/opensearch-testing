@@ -39,6 +39,3 @@ opensearchConfig:
   snapshots:
     schedule: "0 */2 * * *"                   # every 2 hours
     keep: 48
-
-quota:
-  hard: {requests.cpu: "6", requests.memory: 20Gi, limits.memory: 22Gi, persistentvolumeclaims: "15", requests.storage: 150Gi}
