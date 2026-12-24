@@ -3,9 +3,11 @@
 How OpenSearch works and how it is configured in this lab. Official documentation is linked
 for **OpenSearch 3.10** (the version deployed: 3.10.1).
 
-- Configuration entry points: [`charts/product/opensearch-stack/values.yaml`](../charts/product/opensearch-stack/values.yaml)
+- Configuration entry points: [`charts/product/opensearch-cluster/values.yaml`](../charts/product/opensearch-cluster/values.yaml)
   (shared by every environment) and [`envs/<env>/values.yaml`](../envs/) (per environment).
-- **Every** `OpenSearchCluster` field with its description: [`charts/product/opensearch-cluster/values.reference.yaml`](../charts/product/opensearch-cluster/values.reference.yaml).
+- How the `OpenSearchCluster` is wired: [`templates/cluster.yaml`](../charts/product/opensearch-cluster/templates/cluster.yaml).
+  **Every** CRD field with its description: `kubectl explain opensearchcluster.spec --recursive`
+  (always exact for the installed operator).
 - Operations (rolling restart, upgrade, incidents): [operations.md](operations.md).
 
 ---
@@ -33,34 +35,38 @@ Reading: [Intro](https://docs.opensearch.org/3.10/getting-started/intro/) ·
 ## 2. Who manages what
 
 ```
-OpenSearchCluster (CRD) ── opensearch-k8s-operator 3.0.0 ──► StatefulSets, Services, bootstrap pod,
-   ▲  rendered by charts/product/opensearch-cluster          securityadmin Job, Dashboards Deployment,
-   │  (vendored 3.3.5 + LAB PATCHes)                         rolling restarts / upgrades / scaling
-   │
-charts/product/opensearch-stack ──► Certificates (cert-manager) · ExternalSecrets (Vault) · route (Traefik)
-                                    Terraform Job ─► REST API: roles, mappings, users, ISM, data stream,
-                                                     snapshot policy, audit config, cluster settings
-                                    tests Job · ServiceMonitor · PrometheusRule · NetworkPolicies · quota
+charts/product/opensearch-operator   once: CRDs · operator Deployment · RBAC · validating webhook
+charts/product/opensearch-cluster    per environment (Helm release <env>-opensearch)
+  templates/cluster.yaml   ─► OpenSearchCluster ── operator ──► StatefulSets, Services, bootstrap pod,
+                                                                securityadmin Job, Dashboards Deployment,
+                                                                rolling restarts / upgrades / scaling
+  templates/tls.yaml         Certificates (cert-manager) + JVM truststore options
+  templates/secrets.yaml     SecretStore + ExternalSecrets (Vault): admin, kibanaserver, S3 keys, security config
+  templates/route.yaml       Dashboards route (Traefik)
+  templates/terraform.yaml   Terraform Job ─► REST API: roles, mappings, users, ISM, data stream,
+                                              snapshot policy, audit config, cluster settings
+  templates/tests.yaml · monitoring.yaml · alerts.yaml    tests Job · ServiceMonitor · PrometheusRule
+  log-producer (subchart)    the Python application
 ```
 
 The operator owns the **cluster lifecycle**. Since v3 the operator's auxiliary CRDs
 (`OpensearchUser`, `OpensearchRole`, `OpenSearchISMPolicy`, …) are deprecated (removal in v4), so
 everything *inside* OpenSearch is managed by **Terraform** ([terraform.md](terraform.md)). The
-deprecated `opensearch.opster.io` API group is disabled (`legacyAPI.enabled: false`).
+deprecated `opensearch.opster.io` API group is disabled (`--enable-legacy-api=false`).
+
+### The two charts
+
+| Chart | `values.yaml` = what you tune | `templates/` = how it is wired |
+|---|---|---|
+| `opensearch-operator` (ours, derived from the upstream chart 3.0.14) | image, log level, watched namespaces, resources, webhook failure policy | the 10 `opensearch.org` CRDs, Deployment, RBAC, webhook + its cert-manager certificate |
+| `opensearch-cluster` (ours) | versions, plugins, `opensearch.yml` settings, node pools, Dashboards settings, LDAP, retention, snapshots | `cluster.yaml`: secret names, TLS, keystore, truststore, snapshot repository, security contexts; every pool of `opensearch.nodePools` gets `cluster.poolDefaults` (PDB, spread, truststore init container, restart annotation; a pool can override them) |
+
+Why all 10 CRDs although only `OpenSearchCluster` is used: the operator starts a controller for every
+kind and does not start if one CRD is missing. They carry `Prune=false,Delete=false` (Argo CD) and
+`helm.sh/resource-policy: keep`: **deleting the `OpenSearchCluster` CRD would delete every cluster**.
 
 Operator docs (tag 3.0.14): [user guide](https://github.com/opensearch-project/opensearch-k8s-operator/blob/opensearch-operator-3.0.14/docs/userguide/main.md) ·
-cluster chart: [opensearch-cluster 3.3.5](https://github.com/opensearch-project/opensearch-k8s-operator/tree/opensearch-cluster-3.3.5/charts/opensearch-cluster)
-
-### Lab patches of the vendored cluster chart (`templates/cluster.yaml`)
-
-| Patch | Why |
-|---|---|
-| 1. `cluster` values are passed through `tpl` | one `values.yaml` for every environment: `"{{ .Release.Name }}-http-tls"` |
-| 2. `cluster.nodePoolDefaults` merged into each node pool | PDB, spread, truststore init container, restart annotation defined once |
-| 3. `cluster.security` passed through unchanged (null fields dropped) | upstream listed TLS fields one by one and missed newer CRD fields |
-
-Regenerate the option reference after an operator upgrade:
-`cd charts/product/opensearch-cluster && uv run --with pyyaml hack/gen-values-reference.py`.
+[upstream chart](https://github.com/opensearch-project/opensearch-k8s-operator/tree/opensearch-operator-3.0.14/charts/opensearch-operator)
 
 ---
 
@@ -69,7 +75,7 @@ Regenerate the option reference after an operator upgrade:
 | | test | prod |
 |---|---|---|
 | node pools | `nodes` ×3: cluster_manager + data + ingest | `masters` ×3: cluster_manager only · `data` ×3: data + ingest |
-| heap / memory limit | 1 GB / 2 GiB | masters 512 MB / 1 GiB · data 1.5 GB / 3 GiB |
+| heap / memory limit | 1 GB / 2 GiB | masters 1 GB / 2 GiB · data 1.5 GB / 3 GiB |
 | disk | 10 GiB | masters 2 GiB · data 20 GiB |
 | Dashboards | 1 replica | 2 replicas (shared cookie key) |
 | retention app-logs / audit | 3 d / 7 d | 30 d / 90 d |
@@ -78,7 +84,7 @@ Regenerate the option reference after an operator upgrade:
 **Why dedicated cluster managers in prod?** Elections and cluster-state updates must never wait
 behind a busy data node (long GC, heavy merges). Three small dedicated nodes = stable quorum.
 
-Every node pool gets (via `nodePoolDefaults`): a **PodDisruptionBudget** (`maxUnavailable: 1`:
+Every node pool gets (`cluster.poolDefaults` in `templates/cluster.yaml`): a **PodDisruptionBudget** (`maxUnavailable: 1`:
 a node drain never takes two OpenSearch pods), **topologySpreadConstraints** (spread across
 Kubernetes nodes when there are several), the truststore init container and the restart annotation.
 
@@ -86,6 +92,10 @@ Kubernetes nodes when there are several), the truststore init container and the 
 
 - **Heap = 50 % of the container memory, max ~31 GB** (compressed object pointers). The other 50 % is
   the OS page cache, which Lucene relies on heavily. Here: `jvm: -Xms1g -Xmx1g` with `limits.memory: 2Gi`.
+- The JVM also needs **~0.5–1 GiB outside the heap** (direct memory = heap/2, metaspace, thread
+  stacks, code cache), whatever the heap size: 50 % only works from ~1 GB of heap. Real incident here:
+  prod cluster managers with 512 MB heap in 1 GiB were OOMKilled (and one JVM crashed) during
+  cluster creation and a snapshot restore → 1 GB heap in 2 GiB.
 - No CPU **limit** on the JVM (CFS throttling causes latency spikes); set CPU **requests**.
 - **Shard size 10–50 GB**, keep shards per node < ~25 per GB of heap. Rollover by size (`min_size`) keeps backing indices at a sane size.
 - **Disk watermarks** (static here): 85 % no new shards on the node · 90 % shards move away · 95 % indices on the node become **read-only**.
@@ -110,7 +120,7 @@ Docs: [TLS](https://docs.opensearch.org/3.10/security/configuration/tls/)
 
 ### 4.2 Authentication (`config.yml`, from Vault through External Secrets)
 
-`charts/product/opensearch-stack/templates/secrets.yaml` renders the security plugin's
+`charts/product/opensearch-cluster/templates/secrets.yaml` renders the security plugin's
 `config.yml`; the operator applies it with `securityadmin`. Two **authentication domains**, tried in order:
 
 1. `basic_internal_auth_domain` (order 0): internal users (`admin`, `kibanaserver`, `app-writer`, `monitoring`).
@@ -176,11 +186,11 @@ Docs: [audit logs](https://docs.opensearch.org/3.10/security/audit-logs/index/)
 
 | Kind | Where | Effect of a change |
 |---|---|---|
-| **Static** (`opensearch.yml`) | `opensearch-cluster.cluster.general.additionalConfig` (all nodes) or `nodePools[].additionalConfig` | the operator **rolling-restarts** the nodes, one at a time, waiting for green |
+| **Static** (`opensearch.yml`) | `opensearch.settings` (all nodes) or `nodePools[].additionalConfig` (one pool) | the operator **rolling-restarts** the nodes, one at a time, waiting for green |
 | **Dynamic** (cluster settings API) | Terraform `opensearch_cluster_settings` | applied live, no restart |
 | JVM | `nodePools[].jvm` + `config/jvm.options.d/sandbox.options` (truststore) | rolling restart |
-| Keystore (secure settings) | `general.keystore` (from a Secret) | rolling restart |
-| Plugins | `general.pluginsList` | rolling restart (installed at pod start, from the internet in this lab) |
+| Keystore (secure settings) | `general.keystore` in `templates/cluster.yaml` (from a Secret) | rolling restart |
+| Plugins | `opensearch.plugins` | rolling restart (installed at pod start, from the internet in this lab) |
 
 Static settings used here (see `values.yaml` comments): TLS 1.3 + cipher lists, security REST API
 roles, system indices protection, audit sink, `action.destructive_requires_name`, disk watermarks,
@@ -233,8 +243,8 @@ Docs: [snapshot & restore](https://docs.opensearch.org/3.10/tuning-your-cluster/
   Rancher Desktop VM); no privileged sysctl init container.
 - The operator's `init` helper (`chown` of the data volume) runs as root with **only `CHOWN`**.
 - Namespace Pod Security: `baseline` enforced, `restricted` warned.
-- NetworkPolicies: default-deny ingress; allowed in: same namespace, operator (9200), Prometheus
-  (9200, 8000), Traefik (5601). See [security.md](security.md).
+- No NetworkPolicies in this lab (any pod can reach the REST API, still TLS + authentication).
+  See [security.md](security.md).
 
 ---
 

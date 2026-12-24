@@ -1,5 +1,5 @@
 # =============================================================================================
-# Environment "prod" - overrides of charts/product/opensearch-stack/values.yaml
+# Environment "prod" - overrides of charts/product/opensearch-cluster/values.yaml
 # Topology: 3 DEDICATED cluster managers (stable elections, never busy with data) +
 # 3 data/ingest nodes + 2 Dashboards replicas. Sizes are lab-sized: see docs/opensearch.md
 # "Sizing" for real production numbers.
@@ -7,27 +7,29 @@
 global:
   restartedAt: "never"        # change (e.g. a date) + commit + make push = rolling restart of the nodes
 
-opensearch-cluster:
-  cluster:
-    nodePools:
-      - component: masters
-        replicas: 3
-        diskSize: "2Gi"
-        roles: [cluster_manager]
-        jvm: -Xms512m -Xmx512m
-        resources:
-          requests: {cpu: 250m, memory: 1Gi}
-          limits: {memory: 1Gi}
-      - component: data
-        replicas: 3
-        diskSize: "20Gi"
-        roles: [data, ingest]
-        jvm: -Xms1536m -Xmx1536m
-        resources:
-          requests: {cpu: 500m, memory: 3Gi}
-          limits: {memory: 3Gi}
-    dashboards:
-      replicas: 2
+opensearch:
+  nodePools:
+    - component: masters
+      replicas: 3
+      diskSize: "2Gi"
+      roles: [cluster_manager]
+      # 512m heap in 1Gi was OOMKilled under load: the JVM needs ~0.5-1 GiB OUTSIDE the heap
+      # (direct memory = heap/2, metaspace, threads, code cache), whatever the heap size.
+      jvm: -Xms1g -Xmx1g
+      resources:
+        requests: {cpu: 250m, memory: 2Gi}
+        limits: {memory: 2Gi}
+    - component: data
+      replicas: 3
+      diskSize: "20Gi"
+      roles: [data, ingest]
+      jvm: -Xms1536m -Xmx1536m
+      resources:
+        requests: {cpu: 500m, memory: 3Gi}
+        limits: {memory: 3Gi}
+
+dashboards:
+  replicas: 2
 
 opensearchConfig:
   retention:
@@ -39,6 +41,3 @@ opensearchConfig:
   snapshots:
     schedule: "0 */2 * * *"                   # every 2 hours
     keep: 48
-
-quota:
-  hard: {requests.cpu: "6", requests.memory: 20Gi, limits.memory: 22Gi, persistentvolumeclaims: "15", requests.storage: 150Gi}

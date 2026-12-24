@@ -1,6 +1,6 @@
 {{- if .Values.ingress.dashboards }}
-{{- $name := include "stack.name" . }}
+{{- $name := include "cluster.name" . }}
 # https://dashboards.<env>.<domain>:8443 -> <cluster>-dashboards:5601 (TLS verified with the lab CA)
-{{ include "lib.route" (dict "ctx" . "name" (printf "%s-dashboards" $name) "host" (printf "dashboards.%s" (include "stack.env" .))
+{{ include "lib.route" (dict "ctx" . "name" (printf "%s-dashboards" $name) "host" (printf "dashboards.%s" (include "cluster.env" .))
      "service" (printf "%s-dashboards" $name) "port" 5601 "serverName" (printf "%s-dashboards.%s.svc" $name .Release.Namespace)) }}
 {{- end }}

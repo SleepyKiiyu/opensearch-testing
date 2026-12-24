@@ -138,7 +138,7 @@ add an `inLine` source with the FreeIPA CA) → it lands in every namespace's `s
 
 | File | Change |
 |---|---|
-| `charts/product/opensearch-stack/values.yaml` → `security.ldap.hosts` | `[ipa1.sandbox.home.arpa:636, ipa2.sandbox.home.arpa:636]` |
+| `charts/product/opensearch-cluster/values.yaml` → `security.ldap.hosts` | `[ipa1.sandbox.home.arpa:636, ipa2.sandbox.home.arpa:636]` |
 | `charts/platform/vault/values.yaml` → `config.ldap.url` | `ldaps://ipa1.sandbox.home.arpa:636` |
 | `charts/platform/monitoring/values.yaml` → `ldap.host` | `ipa1.sandbox.home.arpa` |
 | `bootstrap/argocd/values-platform.yaml` → Dex `host` | `ipa1.sandbox.home.arpa:636` |

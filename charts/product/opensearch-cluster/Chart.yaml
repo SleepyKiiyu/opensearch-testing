@@ -1,10 +1,17 @@
 apiVersion: v2
 name: opensearch-cluster
-description: A Helm chart for OpenSearch Cluster
+description: >-
+  One OpenSearch environment: OpenSearchCluster + Dashboards (run by the operator), TLS
+  certificates, Vault secrets, LDAP security config, Terraform config Job, tests, monitoring,
+  and the log producer application.
 type: application
-
-## The opensearch-cluster Helm Chart version
-version: 3.3.5
-
-## The Opensearch/Dashboards version
-appVersion: 3.4.0
+version: 2.0.0
+appVersion: "3.10.1"
+dependencies:
+  - name: log-producer
+    version: 1.0.0
+    repository: file://../log-producer
+    condition: log-producer.enabled
+  - name: lib
+    version: 1.0.0
+    repository: file://../../lib

@@ -1,10 +1,12 @@
 apiVersion: v2
 name: opensearch-operator
-description: The OpenSearch Operator Helm chart for Kubernetes
-home: https://opensearch.org
-sources:
-  - https://github.com/opensearch-project/OpenSearch
-  - https://github.com/opensearch-project/opensearch-k8s-operator
+description: >-
+  OpenSearch Kubernetes operator - minimal lab chart (CRDs, Deployment, RBAC, validating webhook),
+  derived from the upstream chart 3.0.14 with the deprecated opensearch.opster.io API and the
+  unused options removed.
 type: application
-version: 3.0.14
-appVersion: 3.0.0
+version: 1.0.0
+appVersion: "3.0.0"
+home: https://github.com/opensearch-project/opensearch-k8s-operator
+sources:
+  - https://github.com/opensearch-project/opensearch-k8s-operator/tree/opensearch-operator-3.0.14/charts/opensearch-operator

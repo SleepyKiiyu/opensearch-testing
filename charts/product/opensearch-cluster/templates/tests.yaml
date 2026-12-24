@@ -1,5 +1,5 @@
 {{- if .Values.tests.enabled }}
-{{- $name := include "stack.name" . -}}
+{{- $name := include "cluster.name" . -}}
 {{- $ns := .Release.Namespace -}}
 apiVersion: v1
 kind: ConfigMap
@@ -36,7 +36,7 @@ spec:
           image: {{ .Values.tests.image }}
           command: [python, -u, /tests/run_tests.py]
           env:
-            - {name: OPENSEARCH_URL, value: "https://{{ include "stack.osHost" . }}:9200"}
+            - {name: OPENSEARCH_URL, value: "https://{{ include "cluster.osHost" . }}:9200"}
             - {name: DASHBOARDS_URL, value: "https://{{ $name }}-dashboards.{{ $ns }}.svc:5601"}
             - {name: CA_FILE, value: /etc/sandbox-ca/ca.crt}
           securityContext:

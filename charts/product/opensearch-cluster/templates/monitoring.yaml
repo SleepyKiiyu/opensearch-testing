@@ -1,4 +1,4 @@
-{{- $name := include "stack.name" . -}}
+{{- $name := include "cluster.name" . -}}
 {{- $ns := .Release.Namespace -}}
 # Prometheus scrapes the exporter plugin on every node over HTTPS (lab CA verified) with the
 # dedicated "monitoring" user. (The operator's own ServiceMonitor cannot set a CA.)
@@ -26,7 +26,7 @@ spec:
         password: {name: {{ $name }}-monitoring, key: password}
       tlsConfig:
         ca: {configMap: {name: sandbox-ca, key: ca.crt}}
-        serverName: {{ include "stack.osHost" . }}
+        serverName: {{ include "cluster.osHost" . }}
       relabelings:
         - {sourceLabels: [__meta_kubernetes_pod_name], targetLabel: node}
-        - {targetLabel: environment, replacement: {{ include "stack.env" . }}}
+        - {targetLabel: environment, replacement: {{ include "cluster.env" . }}}

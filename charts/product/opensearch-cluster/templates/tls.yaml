@@ -1,8 +1,8 @@
-{{- $name := include "stack.name" . -}}
+{{- $name := include "cluster.name" . -}}
 {{- $ns := .Release.Namespace -}}
 {{- $o := .Values.security.organization -}}
 {{- $pools := list -}}
-{{- range (index .Values "opensearch-cluster" "cluster" "nodePools") }}{{ $pools = append $pools .component }}{{ end -}}
+{{- range .Values.opensearch.nodePools }}{{ $pools = append $pools .component }}{{ end -}}
 {{- $nodeNames := list (printf "%s-discovery" $name) (printf "%s-bootstrap-0" $name) -}}
 {{- range $pools }}
 {{- $nodeNames = concat $nodeNames (list (printf "*.%s-%s" $name .) (printf "*.%s-%s.%s.svc" $name . $ns) (printf "*.%s-%s.%s.svc.cluster.local" $name . $ns)) }}

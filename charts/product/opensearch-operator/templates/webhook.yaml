@@ -1,0 +1,61 @@
+{{- $name := include "operator.name" . -}}
+# Validating webhook for OpenSearchCluster (the only kind this lab creates).
+# The API server calls https://<name>-webhook-service.<ns>.svc/validate-...; cert-manager issues the
+# serving certificate and injects its CA into the webhook configuration (cainjector).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-webhook-service
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "operator.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "operator.selectorLabels" . | nindent 4 }}
+  ports:
+    - {name: webhook, port: 443, targetPort: 9443, protocol: TCP}
+---
+# Self-signed: only the API server talks to the webhook, and it trusts the injected CA.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $name }}-selfsigned-issuer
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "operator.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-serving-cert
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "operator.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $name }}-webhook-server-cert
+  privateKey: {algorithm: ECDSA, size: 256}
+  dnsNames:
+    - {{ $name }}-webhook-service.{{ .Release.Namespace }}.svc
+    - {{ $name }}-webhook-service.{{ .Release.Namespace }}.svc.cluster.local
+  issuerRef: {kind: Issuer, name: {{ $name }}-selfsigned-issuer}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: {{ $name }}-validating-webhook-configuration
+  labels: {{- include "operator.labels" . | nindent 4 }}
+  annotations:
+    cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/{{ $name }}-serving-cert
+webhooks:
+  - name: vopensearchcluster.opensearch.org
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: {{ .Values.webhook.failurePolicy }}
+    clientConfig:
+      service:
+        name: {{ $name }}-webhook-service
+        namespace: {{ .Release.Namespace }}
+        path: /validate-opensearch-org-v1-opensearchcluster
+    rules:
+      - apiGroups: [opensearch.org]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [opensearchclusters]

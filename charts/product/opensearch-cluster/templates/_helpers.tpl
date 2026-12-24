@@ -1,60 +1,23 @@
-{{/*
-Expand the name of the chart.
-*/}}
-{{- define "opensearch-cluster.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
+{{/* <env>-opensearch: cluster name = Helm release name (set by the product Application) */}}
+{{- define "cluster.name" -}}{{ .Release.Name }}{{- end -}}
+{{- define "cluster.env" -}}{{ required "environment is required" .Values.environment }}{{- end -}}
+{{- define "cluster.osHost" -}}{{ .Release.Name }}.{{ .Release.Namespace }}.svc{{- end -}}
+{{/* LDAP connection block for config.yml (authc + authz) */}}
+{{- define "cluster.ldapConnection" -}}
+{{- $l := .Values.security.ldap -}}
+enable_ssl: true
+enable_start_tls: false
+enable_ssl_client_auth: false
+verify_hostnames: true
+pemtrustedcas_filepath: /usr/share/opensearch/config/sandbox-ca/ca.crt
+enabled_ssl_protocols: ["TLSv1.3"]
+hosts:
+{{- range $l.hosts }}
+  - {{ . }}
 {{- end }}
-
-{{- define "opensearch-cluster.cluster-name" -}}
-{{- default .Release.Name .Values.cluster.name | trunc 63 | trimSuffix "-" }}
-{{- end }}
-
-{{/*
-Create a default fully qualified app name.
-We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
-If release name contains chart name it will be used as a full name.
-*/}}
-{{- define "opensearch-cluster.fullname" -}}
-{{- if .Values.fullnameOverride }}
-{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
-{{- else }}
-{{- $name := default .Chart.Name .Values.nameOverride }}
-{{- if contains $name .Release.Name }}
-{{- .Release.Name | trunc 63 | trimSuffix "-" }}
-{{- else }}
-{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" }}
-{{- end }}
-{{- end }}
-{{- end }}
-
-{{/*
-Create chart name and version as used by the chart label.
-*/}}
-{{- define "opensearch-cluster.chart" -}}
-{{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
-{{- end }}
-
-{{/*
-Common labels
-*/}}
-{{- define "opensearch-cluster.labels" -}}
-helm.sh/chart: {{ include "opensearch-cluster.chart" . }}
-{{- if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
-{{- end }}
-app.kubernetes.io/managed-by: {{ .Release.Service }}
-{{- with .Values.cluster.labels }}
-{{ . | toYaml }}
-{{- end }}
-{{- end }}
-
-{{/*
-Create the name of the service account to use
-*/}}
-{{- define "opensearch-cluster.serviceAccountName" -}}
-{{- if .Values.serviceAccount.create }}
-{{- default (include "opensearch-cluster.fullname" .) .Values.serviceAccount.name }}
-{{- else }}
-{{- default "default" .Values.serviceAccount.name }}
-{{- end }}
-{{- end }}
+bind_dn: {{ $l.bindDn | quote }}
+password: "{{ `{{ .bindPassword }}` }}"
+userbase: {{ $l.userBase | quote }}
+usersearch: {{ $l.userSearch | quote }}
+username_attribute: {{ $l.usernameAttribute }}
+{{- end -}}

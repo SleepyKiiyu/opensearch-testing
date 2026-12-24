@@ -29,7 +29,7 @@ make rolling-restart ENV=prod
 ```
 
 This edits `global.restartedAt` in `envs/prod/values.yaml`, commits and pushes. The value is a pod
-annotation (`lab/restarted-at`, via `nodePoolDefaults`), so the pod template changes and the
+annotation (`lab/restarted-at`, added to every pool by `templates/cluster.yaml`), so the pod template changes and the
 **operator** restarts the nodes **one at a time**: it deletes a pod, waits until the node is back
 and the cluster is **green** (or at least no shard is initializing/relocating and no primary would
 be lost), then continues. Observed on `test`: 3 nodes restarted in ~6 minutes, cluster yellow
@@ -41,7 +41,7 @@ Prerequisites / checks:
 - During: `kubectl -n opensearch-prod get pods -w` and the operator events (`RollingRestart`).
 - The PodDisruptionBudget (`maxUnavailable: 1`) also protects against concurrent `kubectl drain`.
 
-Any change of `opensearch.yml` (`additionalConfig`), JVM options, plugins or keystore triggers the
+Any change of `opensearch.yml` (`opensearch.settings`), JVM options, plugins or keystore triggers the
 same rolling restart automatically.
 
 Dashboards only: `make dashboards-restart ENV=prod` (Deployment rollout).
@@ -49,9 +49,10 @@ Dashboards only: `make dashboards-restart ENV=prod` (Deployment rollout).
 ## 2. Version upgrade (OpenSearch / Dashboards)
 
 1. Read the release notes; check the exporter plugin exists for the new version
-   (`pluginsList` URL in `values.yaml`) — the plugin version must match exactly.
-2. Upgrade **test** first: `envs/test/values.yaml` → `opensearch-cluster.cluster.general.version`
-   and `dashboards.version` (+ plugin URL, truststore init image) → commit → `make push`.
+   (`opensearch.plugins` URL in `values.yaml`) — the plugin version must match exactly.
+2. Upgrade **test** first: `envs/test/values.yaml` → `opensearch.version` + `opensearch.plugins`
+   (exporter URL) and `dashboards.version` → commit → `make push`. (The truststore init container
+   uses the OpenSearch image: it follows automatically.)
 3. The operator performs a **rolling upgrade** (one node at a time, waiting for green). Never skip
    a major version; Dashboards must not be newer than OpenSearch.
 4. Wait for the test Job (`kubectl -n opensearch-test logs job/test-opensearch-tests`), then repeat for prod.
@@ -94,7 +95,7 @@ Common: OOMKilled (heap too big for the limit), PVC not attaching, plugin downlo
 
 Pod stuck in `Init:CrashLoopBackOff`: find the init container
 (`kubectl get pod <pod> -o jsonpath='{range .status.initContainerStatuses[*]}{.name} {.lastState.terminated.reason}{"\n"}{end}'`).
-Real incident in this lab: `initHelper.resources` applies to **both** operator init containers —
+Real incident in this lab: `opensearch.initHelper.resources` applies to **both** operator init containers —
 `init` (chown) and `keystore` (`opensearch-keystore`, a JVM). A 64 Mi limit got `keystore`
 OOMKilled during a rolling restart; the operator stopped the rollout at the first node (cluster
 yellow, no data loss). Fix in Git (512 Mi), then delete the crash-looping pod so it is recreated
@@ -178,6 +179,6 @@ sync revert it (`make resync APP=product-$ENV`). See [terraform.md](terraform.md
 
 1. `argocd/root/values.yaml` → `environments: [test, prod, staging]`.
 2. `envs/staging/values.yaml` (copy test).
-3. SeaweedFS bucket list (`charts/platform/seaweedfs/values.yaml` → `createBuckets`), NetworkPolicy
-   allow-lists (ldap, seaweedfs) and the `AppProject` (automatic from `environments`).
+3. SeaweedFS bucket list (`charts/platform/seaweedfs/values.yaml` → `createBuckets`); the `AppProject`
+   is automatic (from `environments`).
 4. Commit + `make push`: Vault creates the new secrets and roles, Argo CD creates `product-staging`.

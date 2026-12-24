@@ -1,8 +1,9 @@
 # OpenSearch Dashboards
 
 Dashboards 3.10.0, deployed by the operator (`spec.dashboards`), configured in
-[`charts/product/opensearch-stack/values.yaml`](../charts/product/opensearch-stack/values.yaml)
-under `opensearch-cluster.cluster.dashboards`. URL: `https://dashboards.<env>.sandbox.home.arpa:8443`.
+[`charts/product/opensearch-cluster/values.yaml`](../charts/product/opensearch-cluster/values.yaml)
+under `dashboards` (version, replicas, resources, settings); the wiring (TLS secret, CA file, cookie key,
+`kibanaserver` account) is in [`templates/cluster.yaml`](../charts/product/opensearch-cluster/templates/cluster.yaml). URL: `https://dashboards.<env>.sandbox.home.arpa:8443`.
 
 Docs: [Dashboards](https://docs.opensearch.org/3.10/dashboards/index/) ·
 [configuration](https://docs.opensearch.org/3.10/install-and-configure/configuring-dashboards/) ·
@@ -25,7 +26,7 @@ browser ─TLS─► Traefik ─TLS (lab CA)─► Dashboards :5601 ── basic
 
 To use Dashboards at all, a user needs the role `kibana_user` (mapped to both LDAP OpenSearch groups).
 
-## Settings used (`dashboards.additionalConfig` → `opensearch_dashboards.yml`)
+## Settings used (`dashboards.settings` + wiring → `opensearch_dashboards.yml`)
 
 | Setting | Value | Why |
 |---|---|---|
@@ -39,7 +40,7 @@ To use Dashboards at all, a user needs the role `kibana_user` (mapped to both LD
 | `opensearch_security.readonly_mode.roles` | `["dashboards_read_only"]` | users with this role get a read-only UI |
 | `csp.strict` | `true` | Content-Security-Policy enforced |
 
-Changing `additionalConfig` restarts the Dashboards pods (new ConfigMap). `server.publicBaseUrl` is
+Changing `dashboards.settings` restarts the Dashboards pods (new ConfigMap). `server.publicBaseUrl` is
 a Kibana setting: Dashboards 3.x rejects it at startup.
 
 ## Tenants and read-only mode
