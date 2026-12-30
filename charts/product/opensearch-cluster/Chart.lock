@@ -1,9 +1,12 @@
 dependencies:
+- name: opensearch-cluster
+  repository: https://opensearch-project.github.io/opensearch-k8s-operator/
+  version: 3.3.5
 - name: log-producer
   repository: file://../log-producer
   version: 1.0.0
 - name: lib
   repository: file://../../lib
   version: 1.0.0
-digest: sha256:2d8a5ba5a89a129019bdedb17394ea147ff7feda1be9db36afb60690df28ac66
-generated: "2026-12-23T22:14:41.518250805+01:00"
+digest: sha256:f0c65bcd276f2ad370928d6b4d43dc74bcdaf882cc38599a8f235908dca97c68
+generated: "2026-12-30T15:05:10.982663498+01:00"

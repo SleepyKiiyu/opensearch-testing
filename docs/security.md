@@ -29,6 +29,6 @@ Docs: [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-
 | Single 389-DS, single SeaweedFS pod, single Grafana | one-node lab | replicated directory, distributed object storage, Grafana with a database |
 | No NetworkPolicies (removed to keep the lab simple): any pod can reach any Service, egress unrestricted | simplicity; every service still requires TLS + authentication | default-deny ingress **and** egress per namespace + explicit allows (e.g. `opensearch-<env>` ← operator 9200, Prometheus 9200, Traefik 5601; `ldap` ← consumers 3636; egress to DNS, LDAP, Vault, S3, registries via proxy) |
 | No ResourceQuota / LimitRange per namespace | simplicity (single tenant) | one quota per environment namespace (CPU/memory requests, storage, PVC count) + LimitRange defaults |
-| Terraform authenticates as `admin` | simplicity | dedicated `terraform` user with only the needed permissions |
+| the operator applies users/roles/ISM as `admin` | how the operator works | a dedicated admin account for the operator (`adminCredentialsSecret`) |
 | Alertmanager without receivers | lab | mail/chat/on-call routing |
 | Everything on one node | Rancher Desktop | ≥ 3 nodes across zones; the spread constraints and PDBs are already in place |

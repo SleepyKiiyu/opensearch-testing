@@ -13,21 +13,22 @@ Two independent OpenSearch environments run side by side: **test** and **prod**.
                                         │     ─► external-secrets ─► traefik-config ─► ldap (389-DS) ─► seaweedfs (S3)
                                         │     ─► monitoring (Prometheus/Alertmanager/Grafana/node-exporter) ─► argocd (self)
                                         └─► product
-                                              opensearch-operator (3.0.0, once per cluster)
-                                              product-test / product-prod  (namespaces opensearch-test / opensearch-prod)
-                                                 OpenSearchCluster + Dashboards ─► Terraform Job ─► tests Job
+                                              opensearch-operator (3.0.0, once per cluster, upstream chart)
+                                              product-test / product-prod  (groups test / prod: namespaces opensearch-<group>)
+                                                 upstream opensearch-cluster chart: OpenSearchCluster + Dashboards
+                                                 + users/roles/role bindings/ISM/templates (operator resources) ─► tests Job
                                                  log-producer (Python) · alerts
 ```
 
 | Concern | How |
 |---|---|
-| OpenSearch 3.10.1 + Dashboards 3.10.0 | [opensearch-k8s-operator](https://github.com/opensearch-project/opensearch-k8s-operator) 3.0.0 (our minimal operator chart, derived from upstream 3.0.14) + our `opensearch-cluster` chart (one release per environment, `OpenSearchCluster` written explicitly in `templates/cluster.yaml`) |
-| Users, roles, role mappings, ISM, data stream, snapshots, audit, cluster settings | **Terraform inside the cluster** (Argo CD PostSync Job + hourly drift check), state in a Kubernetes Secret |
+| OpenSearch 3.10.1 + Dashboards 3.10.0 | [opensearch-k8s-operator](https://github.com/opensearch-project/opensearch-k8s-operator) 3.0.0: the **upstream** `opensearch-operator` and `opensearch-cluster` charts of release `v3.0.0`, unmodified (values only; upgrade = bump the chart versions). One release per group (environment): every resource `<group>-opensearch-*`, label `group=<group>` |
+| Users, roles, role mappings, ISM, index template, snapshot policy | **operator resources** rendered by the upstream chart from values (`opensearch.roles`, `opensearch.users`, `opensearch.usersRoleBinding`…; deprecated in operator v4, temporary); audit = `audit.yml`, cluster settings = `opensearch.yml` |
 | Authentication | LDAP (389-DS, FreeIPA layout, `dc=sandbox,dc=home,dc=arpa`) for OpenSearch, Dashboards, Vault, Grafana, Argo CD |
 | TLS | cert-manager: root CA (P-384) → intermediate → ECDSA P-256 leaves, 90 days; **TLS 1.3 only** everywhere |
 | Secrets | HashiCorp Vault 2.2 HA (Raft, 3 pods) + External Secrets Operator (one least-privilege SecretStore per namespace) |
 | Ingress | Rancher Desktop's Traefik (configured by GitOps), `https://<name>.sandbox.home.arpa:8443` |
-| Monitoring | kube-prometheus-stack (Prometheus ×2, Alertmanager ×2, Grafana, node-exporter) + OpenSearch exporter plugin, 35 alert rules, dashboards |
+| Monitoring | kube-prometheus-stack (Prometheus ×2, Alertmanager ×2, Grafana, node-exporter) + OpenSearch exporter plugin, 34 alert rules, dashboards |
 | Snapshots | SeaweedFS (S3 API over HTTPS), Snapshot Management policy, restore drill |
 
 ## Documentation
@@ -37,7 +38,7 @@ Two independent OpenSearch environments run side by side: **test** and **prod**.
 | **OpenSearch** (concepts, topology, security model, TLS, configuration, ISM, snapshots, sizing) | [docs/opensearch.md](docs/opensearch.md) |
 | **OpenSearch Dashboards** (login, tenants, read-only mode, configuration) | [docs/opensearch-dashboards.md](docs/opensearch-dashboards.md) |
 | **Operations / runbooks** (rolling restart, upgrade, scaling, incidents, restart of the lab) | [docs/operations.md](docs/operations.md) |
-| Terraform inside the cluster | [docs/terraform.md](docs/terraform.md) |
+| Users, roles, role bindings, ISM, snapshots (operator resources) · **why no roles.yml** | [docs/opensearch-security.md](docs/opensearch-security.md) |
 | LDAP: 389-DS + **FreeIPA guide for sandbox.home.arpa** | [docs/ldap.md](docs/ldap.md) |
 | GitOps: Gitea, Argo CD, app of apps, sync waves | [docs/gitops.md](docs/gitops.md) |
 | Vault + External Secrets | [docs/vault.md](docs/vault.md) |
@@ -104,7 +105,7 @@ kubectl -n vault exec -it vault-0 -c vault -- sh -c 'vault login -method=ldap us
 | LDAP group | User | OpenSearch roles | Verified |
 |---|---|---|---|
 | `opensearch-admins` | alice | `all_access`, `kibana_user` | create/delete indices, cluster settings, security API, Dashboards writes |
-| `opensearch-readonly` | bob | `readonly_all` (read on `*`), `kibana_user`, `dashboards_read_only` | reads **every** index (incl. new ones, data streams); 403 on write/create/delete/settings/security; Dashboards read-only mode |
+| `opensearch-readonly` | bob | `readonly-all` (read on `*`), `kibana_user`, `dashboards-read-only` | reads **every** index (incl. new ones, data streams); 403 on write/create/delete/settings/security; Dashboards read-only mode |
 | (none) | carol | — | authenticates, 403 on everything |
 
 See `charts/product/opensearch-cluster/files/tests/run_tests.py` and `kubectl -n opensearch-test logs job/test-opensearch-tests`.
@@ -118,10 +119,11 @@ argocd/root|platform|product/    app-of-apps charts (Applications, AppProjects, 
 charts/lib/                      library chart: TLS route, certificate, Vault SecretStore
 charts/platform/<component>/     wrapper charts: cert-manager, trust-manager, vault, external-secrets, traefik-config,
                                  ldap, seaweedfs, monitoring
-charts/product/opensearch-operator/   the operator: CRDs, Deployment, RBAC, webhook (minimal, from upstream 3.0.14)
-charts/product/opensearch-cluster/    one environment: OpenSearchCluster + Dashboards, TLS, secrets, Terraform, tests, alerts
+charts/product/opensearch-operator/   the operator: UPSTREAM chart 3.0.14 (operator 3.0.0) + values only
+charts/product/opensearch-cluster/    one group: UPSTREAM chart opensearch-cluster 3.3.5 (values opensearch.*) + TLS, secrets,
+                                      snapshot policy, route, tests, alerts, name validation
 charts/product/log-producer/          Python application writing to the app-logs data stream
-envs/test|prod/values.yaml       per-environment overrides (topology, sizes, retention)
+envs/test|prod/values.yaml       per-group values: group name, resource names, topology, sizes, users, retention
 docs/                            documentation
 ```
 
@@ -130,10 +132,10 @@ docs/                            documentation
 | Component | Version | Component | Version |
 |---|---|---|---|
 | OpenSearch / Dashboards | 3.10.1 / 3.10.0 | Argo CD | 3.6.7 (chart 10.20.13) |
-| OpenSearch operator | 3.0.0 (chart 3.0.14) | Vault | 2.2.2 (chart 0.35.0) |
-| Operator CRDs | from upstream chart 3.0.14 | External Secrets | 3.0.0 |
+| OpenSearch operator | 3.0.0 (upstream chart 3.0.14) | Vault | 2.2.2 (chart 0.35.0) |
+| opensearch-cluster chart | 3.3.5 (upstream, tag v3.0.0) | External Secrets | 3.0.0 |
 | Prometheus exporter plugin | 3.10.1.0 | cert-manager / trust-manager | 1.22.0 / 0.26.0 |
-| Terraform / OpenSearch provider | 1.17.3 / 2.6.0 | kube-prometheus-stack | 96.9.3 |
+| upstream chart repo | opensearch-project.github.io/opensearch-k8s-operator | kube-prometheus-stack | 96.9.3 |
 | 389-DS | 2.6.1 (c9s, pinned by digest) | SeaweedFS | 4.59 |
 | Traefik | 3.7.15 (Rancher Desktop bundled) | Gitea | chart 12.7.0 |
 | Python (producer/tests) | 3.15.3 | Reloader | 2.2.21 |

@@ -1,0 +1,57 @@
+{{- /*
+Renders nothing. Checks that the literal values of the upstream chart (envs/<group>/values.yaml)
+match the group and the objects THIS chart creates, so a copy/paste error between groups fails
+`helm template` / the Argo CD sync instead of producing a cluster wired to another group's secrets.
+*/ -}}
+{{- $g := include "cluster.group" . -}}
+{{- $name := include "cluster.name" . -}}
+{{- $c := .Values.opensearch.cluster -}}
+{{- $org := .Values.certificates.organization -}}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" $g) }}{{ fail (printf "group %q: lowercase letters, digits and '-' only" $g) }}{{ end -}}
+{{- include "cluster.expect" (dict "what" "Helm release name (argocd/product)" "got" .Release.Name "want" $name) -}}
+{{- include "cluster.expect" (dict "what" "global.group" "got" .Values.global.group "want" $g) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.name" "got" $c.name "want" $name) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.labels.group" "got" $c.labels.group "want" $g) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.general.serviceName" "got" ($c.general.serviceName | default $name) "want" $name) -}}
+{{- /* secrets and certificates of templates/secrets.yaml + templates/tls.yaml */ -}}
+{{- $sc := $c.security.config -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.security.config.adminCredentialsSecret.name" "got" $sc.adminCredentialsSecret.name "want" (printf "%s-admin-credentials" $name)) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.security.config.adminSecret.name" "got" $sc.adminSecret.name "want" (printf "%s-admin-cert" $name)) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.security.config.securityConfigSecret.name" "got" $sc.securityConfigSecret.name "want" (printf "%s-securityconfig" $name)) -}}
+{{- $tls := $c.security.tls -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.security.tls.transport.secret.name" "got" $tls.transport.secret.name "want" (printf "%s-transport-tls" $name)) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.security.tls.transport.nodesDn" "got" $tls.transport.nodesDn "want" (list (printf "CN=%s-node,O=%s" $name $org))) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.security.tls.http.secret.name" "got" $tls.http.secret.name "want" (printf "%s-http-tls" $name)) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.security.tls.http.adminDn" "got" $tls.http.adminDn "want" (list (printf "CN=%s-admin,O=%s" $name $org))) -}}
+{{- $db := $c.dashboards -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.dashboards.labels.group" "got" $db.labels.group "want" $g) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.dashboards.opensearchCredentialsSecret.name" "got" $db.opensearchCredentialsSecret.name "want" (printf "%s-kibanaserver" $name)) -}}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.dashboards.tls.secret.name" "got" $db.tls.secret.name "want" (printf "%s-dashboards-tls" $name)) -}}
+{{- range $db.env }}{{ if eq .name "COOKIE_PASSWORD" }}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.dashboards.env[COOKIE_PASSWORD] secret" "got" .valueFrom.secretKeyRef.name "want" (printf "%s-dashboards-cookie" $name)) -}}
+{{- end }}{{ end -}}
+{{- range $c.general.keystore }}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.general.keystore[].secret.name" "got" .secret.name "want" (printf "%s-s3-keystore" $name)) -}}
+{{- end -}}
+{{- range $c.general.additionalVolumes }}{{ if eq .name "jvm-options" }}
+{{- include "cluster.expect" (dict "what" "opensearch.cluster.general.additionalVolumes[jvm-options].configMap.name" "got" .configMap.name "want" (printf "%s-jvm-options" $name)) -}}
+{{- end }}{{ end -}}
+{{- range $c.general.snapshotRepositories }}
+{{- include "cluster.expect" (dict "what" (printf "opensearch.cluster.general.snapshotRepositories[%s].settings.bucket" .name) "got" .settings.bucket "want" (printf "opensearch-%s-snapshots" $g)) -}}
+{{- end -}}
+{{- /* node pools: group label, spread selector, truststore image = OpenSearch image */ -}}
+{{- if not $c.nodePools }}{{ fail "opensearch.cluster.nodePools: at least one node pool (envs/<group>/values.yaml)" }}{{ end -}}
+{{- $image := printf "%s:%s" $c.general.image (toString $c.general.version) -}}
+{{- range $p := $c.nodePools }}
+{{- include "cluster.expect" (dict "what" (printf "opensearch.cluster.nodePools[%s].labels.group" $p.component) "got" ($p.labels | default dict).group "want" $g) -}}
+{{- range $p.topologySpreadConstraints }}
+{{- include "cluster.expect" (dict "what" (printf "opensearch.cluster.nodePools[%s].topologySpreadConstraints labelSelector" $p.component) "got" (index .labelSelector.matchLabels "opensearch.org/opensearch-cluster") "want" $name) -}}
+{{- end -}}
+{{- range $p.initContainers }}{{ if eq .name "truststore" }}
+{{- include "cluster.expect" (dict "what" (printf "opensearch.cluster.nodePools[%s].initContainers[truststore].image" $p.component) "got" .image "want" $image) -}}
+{{- end }}{{ end -}}
+{{- end -}}
+{{- /* operator users: password secrets of templates/secrets.yaml */ -}}
+{{- range .Values.opensearch.users }}
+{{- include "cluster.expect" (dict "what" (printf "opensearch.users[%s].secretName" .name) "got" .secretName "want" (printf "%s-%s" $name .name)) -}}
+{{- end -}}

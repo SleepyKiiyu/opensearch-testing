@@ -7,7 +7,7 @@ NS   := opensearch-$(ENV)
 export KCTX ENV
 
 .PHONY: help bootstrap push status apps resync os-api os-health os-curl restore-drill argocd-password vault-init vault-unseal vault-status \
-        os-api os-shell os-health dashboards-restart rolling-restart helm-deps lint
+        os-api os-shell os-health dashboards-restart rolling-restart helm-deps lint template
 
 help: ## Show targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -57,8 +57,8 @@ os-curl: ## Call the REST API of ENV as admin: make os-curl ENV=test P=/_cat/ind
 restore-drill: ## Snapshot -> delete -> restore -> verify on ENV
 	bootstrap/scripts/os.sh restore-drill $(ENV)
 
-rolling-restart: ## GitOps rolling restart of ENV: sets global.restartedAt in envs/ENV/values.yaml, commits, pushes
-	sed -i 's/^  restartedAt: .*/  restartedAt: "$(shell date -u +%Y-%m-%dT%H:%M:%SZ)"        # change + commit + make push = rolling restart of the nodes/' envs/$(ENV)/values.yaml
+rolling-restart: ## GitOps rolling restart of ENV: new node pool annotation lab/restarted-at in envs/ENV/values.yaml, commits, pushes
+	sed -i -E 's|^( *lab/restarted-at:) .*|\1 "$(shell date -u +%Y-%m-%dT%H:%M:%SZ)"|' envs/$(ENV)/values.yaml
 	git add envs/$(ENV)/values.yaml && git commit -q -m "ops: rolling restart of $(ENV)" && bootstrap/scripts/push.sh
 	@echo "Watch: kubectl -n $(NS) get events --field-selector involvedObject.name=$(ENV)-opensearch -w"
 
@@ -69,5 +69,10 @@ dashboards-restart: ## Restart OpenSearch Dashboards of ENV
 helm-deps: ## Build Helm dependencies of every local chart (for local helm template/lint)
 	@for c in charts/lib charts/platform/* charts/product/*; do [ -f $$c/Chart.yaml ] && helm dependency build $$c >/dev/null && echo "deps ok: $$c"; done; true
 
-lint: helm-deps ## helm lint every local chart
-	@for c in argocd/* charts/platform/* charts/product/*; do [ -f $$c/Chart.yaml ] && helm lint $$c --quiet >/dev/null && echo "lint ok: $$c" || echo "LINT FAILED: $$c"; done
+lint: helm-deps ## helm lint every local chart; render the OpenSearch chart for every group (envs/*)
+	@for c in argocd/* charts/platform/* charts/product/*; do [ -f $$c/Chart.yaml ] && [ $$c != charts/product/opensearch-cluster ] && { helm lint $$c --quiet >/dev/null && echo "lint ok: $$c" || echo "LINT FAILED: $$c"; }; done; true
+	@for e in $$(ls envs); do $(MAKE) -s template ENV=$$e >/dev/null && echo "render ok: opensearch-cluster ENV=$$e" || echo "RENDER FAILED: opensearch-cluster ENV=$$e"; done
+
+template: ## Render the OpenSearch chart of ENV like Argo CD does (release <ENV>-opensearch, envs/ENV/values.yaml)
+	@helm template $(ENV)-opensearch charts/product/opensearch-cluster -n $(NS) \
+	  -f charts/product/opensearch-cluster/values.yaml -f envs/$(ENV)/values.yaml

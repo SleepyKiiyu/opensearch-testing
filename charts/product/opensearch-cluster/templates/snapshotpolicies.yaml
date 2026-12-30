@@ -1,0 +1,20 @@
+{{- /*
+OpensearchSnapshotPolicy (operator resource, deprecated in operator v4 like the others).
+The upstream chart has no template for this kind: same style as its ismpolicies.yaml.
+Values: opensearch.snapshotPolicies[] = "name" + the spec fields of the CRD
+(kubectl explain opensearchsnapshotpolicy.spec).
+*/ -}}
+{{- range .Values.opensearch.snapshotPolicies }}
+---
+apiVersion: opensearch.org/v1
+kind: OpensearchSnapshotPolicy
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  {{- include "cluster.metaLabels" $ | nindent 2 }}
+spec:
+  opensearchCluster:
+    name: {{ include "cluster.name" $ }}
+  policyName: {{ .policyName | default .name }}
+  {{- omit . "name" "policyName" | toYaml | nindent 2 }}
+{{- end }}

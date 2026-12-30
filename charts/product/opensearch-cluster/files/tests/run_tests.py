@@ -1,4 +1,5 @@
-"""OpenSearch access-control tests - Argo CD PostSync Job (after the Terraform Job).
+"""OpenSearch access-control tests - Argo CD PostSync Job (after every sync, once the cluster and
+every operator resource - users, roles, role bindings, ISM, templates, snapshot policy - are applied).
 
 Test case 1: LDAP group opensearch-admins   (alice) = full administration
 Test case 2: LDAP group opensearch-readonly (bob)   = read EVERY index, nothing else
@@ -90,6 +91,15 @@ def main():
         time.sleep(5)
     check("cluster health is green", code == 200 and d.get("status") == "green", str(d)[:120])
 
+    # The app-logs data stream has no operator resource: the log producer's first write creates
+    # it (index template app-logs + role logs-writer). Wait up to 10 minutes for it.
+    for _ in range(60):
+        code, d = call("admin", "GET", "/_data_stream/app-logs")
+        if code == 200:
+            break
+        time.sleep(10)
+    check("data stream app-logs created by the log producer", code == 200, str(d)[:160])
+
     adm_idx, ro_idx = f"tests-admin-{RUN}", f"tests-readable-{RUN}"
     print("\n# Test case 1 - LDAP opensearch-admins (alice): full administration")
     check("alice is mapped to all_access", "all_access" in roles("alice"), str(roles("alice")))
@@ -101,8 +111,8 @@ def main():
 
     print("\n# Test case 2 - LDAP opensearch-readonly (bob): read every index, nothing else")
     r = roles("bob")
-    check("bob is mapped to readonly_all + kibana_user + dashboards_read_only",
-          {"readonly_all", "kibana_user", "dashboards_read_only"} <= r, str(r))
+    check("bob is mapped to readonly-all + kibana_user + dashboards-read-only",
+          {"readonly-all", "kibana_user", "dashboards-read-only"} <= r, str(r))
     expect("admin creates a fresh index for bob to read", "admin", "PUT", f"/{ro_idx}", {200})
     expect("admin indexes into it", "admin", "POST", f"/{ro_idx}/_doc?refresh=true", {201}, {"msg": "readable"})
     code, d = expect("bob searches the fresh index (any index is readable)", "bob", "GET", f"/{ro_idx}/_search", {200})
@@ -130,6 +140,12 @@ def main():
     code, d = call("admin", "POST", "/app-logs/_count", {"query": {"bool": {
         "filter": [{"range": {"@timestamp": {"gte": "now-5m"}}}], "must_not": [{"term": {"service": "tests"}}]}}})
     check("log-producer documents arrived in the last 5 minutes", code == 200 and d.get("count", 0) > 0, str(d)[:120])
+
+    print("\n# Security configuration files (securityconfig Secret, applied by securityadmin)")
+    code, d = call("admin", "GET", "/_plugins/_security/api/audit")
+    cfg = d.get("config", {}) if isinstance(d, dict) else {}
+    check("audit logging enabled from audit.yml", code == 200 and cfg.get("enabled") is True
+          and "monitoring" in cfg.get("audit", {}).get("ignore_users", []), str(d)[:160])
 
     print("\n# Lifecycle / snapshots")
     expect("ISM policy app-logs exists", "admin", "GET", "/_plugins/_ism/policies/app-logs", {200})

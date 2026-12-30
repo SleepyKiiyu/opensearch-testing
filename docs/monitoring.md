@@ -43,7 +43,6 @@ Per environment (`charts/product/opensearch-cluster/templates/alerts.yaml`, labe
 | OpenSearchDiskAboveLow/HighWatermark | > 85 % / > 90 % |
 | OpenSearchCircuitBreakerTripped, OpenSearchThreadPoolRejections | any in 10 min |
 | LogProducerFailing / Stalled | failed documents / no success for 5 min |
-| OpenSearchConfigDrift | Terraform drift CronJob failed |
 
 Platform (`charts/platform/monitoring/templates/platform-alerts.yaml`): VaultSealed, VaultDown,
 CertificateNotReady, CertificateRenewalFailing, ExternalSecretSyncFailing, ArgoCDAppUnhealthy,

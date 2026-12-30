@@ -1,5 +1,5 @@
 enabled: true
-global: {}                        # environment, domain... come from the parent chart
+global: {}                        # group (environment name), domain... come from the parent chart
 replicas: 2
 image: python:3.15.3-slim
 # Installed at start into an emptyDir (lab choice: no image build). Production: build an image.

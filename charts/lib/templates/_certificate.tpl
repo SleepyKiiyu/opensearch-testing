@@ -2,6 +2,7 @@
 lib.certificate - cert-manager Certificate issued by the lab intermediate CA.
   dict "ctx" $ "name" "x" "secretName" "x-tls" "commonName" "" "dnsNames" (list) "ipAddresses" (list)
        "usages" (list) "encoding" "PKCS1|PKCS8" "algorithm" "ECDSA|RSA" "size" 256 "subject" (dict)
+       "labels" (dict)  -> on the Certificate AND on the Secret it produces
 Defaults: ECDSA P-256, 90 days, renewed 30 days before expiry, new key at every renewal.
 */ -}}
 {{- define "lib.certificate" -}}
@@ -11,6 +12,9 @@ kind: Certificate
 metadata:
   name: {{ .name }}
   namespace: {{ .namespace | default .ctx.Release.Namespace }}
+  {{- with .labels }}
+  labels: {{ toYaml . | nindent 4 }}
+  {{- end }}
   {{- with .annotations }}
   annotations: {{ toYaml . | nindent 4 }}
   {{- end }}
@@ -36,7 +40,11 @@ spec:
   ipAddresses: {{ toYaml . | nindent 4 }}
   {{- end }}
   usages: {{ toYaml (.usages | default (list "server auth" "digital signature")) | nindent 4 }}
-  {{- with .secretTemplate }}
+  {{- $secretTemplate := .secretTemplate | default dict }}
+  {{- with .labels }}
+  {{- $secretTemplate = merge (dict "labels" (merge (get $secretTemplate "labels" | default dict) .)) $secretTemplate }}
+  {{- end }}
+  {{- with $secretTemplate }}
   secretTemplate: {{ toYaml . | nindent 4 }}
   {{- end }}
   issuerRef:

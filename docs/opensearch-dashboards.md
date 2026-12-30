@@ -3,7 +3,7 @@
 Dashboards 3.10.0, deployed by the operator (`spec.dashboards`), configured in
 [`charts/product/opensearch-cluster/values.yaml`](../charts/product/opensearch-cluster/values.yaml)
 under `dashboards` (version, replicas, resources, settings); the wiring (TLS secret, CA file, cookie key,
-`kibanaserver` account) is in [`templates/cluster.yaml`](../charts/product/opensearch-cluster/templates/cluster.yaml). URL: `https://dashboards.<env>.sandbox.home.arpa:8443`.
+`kibanaserver` account) is in `opensearch.cluster.dashboards` in [`values.yaml`](../charts/product/opensearch-cluster/values.yaml) + `envs/<group>/values.yaml`. URL: `https://dashboards.<env>.sandbox.home.arpa:8443`.
 
 Docs: [Dashboards](https://docs.opensearch.org/3.10/dashboards/index/) ·
 [configuration](https://docs.opensearch.org/3.10/install-and-configure/configuring-dashboards/) ·
@@ -37,7 +37,7 @@ To use Dashboards at all, a user needs the role `kibana_user` (mapped to both LD
 | `opensearch_security.cookie.password` | `${COOKIE_PASSWORD}` | shared by replicas, from Vault |
 | `opensearch_security.session.ttl` / `keepalive` | 8 h / true | session lifetime extended while used |
 | `opensearch_security.multitenancy.enabled` | `true` | Global + Private tenants |
-| `opensearch_security.readonly_mode.roles` | `["dashboards_read_only"]` | users with this role get a read-only UI |
+| `opensearch_security.readonly_mode.roles` | `["dashboards-read-only"]` | users with this role get a read-only UI |
 | `csp.strict` | `true` | Content-Security-Policy enforced |
 
 Changing `dashboards.settings` restarts the Dashboards pods (new ConfigMap). `server.publicBaseUrl` is
@@ -46,8 +46,8 @@ a Kibana setting: Dashboards 3.x rejects it at startup.
 ## Tenants and read-only mode
 
 - **Tenants** separate saved objects (index patterns, visualizations, dashboards):
-  *Global* (shared), *Private* (per user). `readonly_all` grants `kibana_all_read` on the global tenant.
-- **Read-only mode**: bob has the marker role `dashboards_read_only` → he can browse Discover,
+  *Global* (shared), *Private* (per user). `readonly-all` grants `kibana_all_read` on the global tenant.
+- **Read-only mode**: bob has the marker role `dashboards-read-only` → he can browse Discover,
   visualizations and dashboards but cannot create or edit saved objects (the tests check that
   creating an index pattern returns 403 for bob and 200 for alice).
 

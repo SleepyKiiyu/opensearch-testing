@@ -5,8 +5,9 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ $name }}-opensearch
+  name: {{ $name }}
   namespace: {{ $ns }}
+  {{- include "cluster.metaLabels" . | nindent 2 }}
 spec:
   # Only the per-node-pool headless Services (label opensearch-nodepool): exactly one target
   # per node. The cluster Service and the discovery Service would duplicate targets.
@@ -29,4 +30,4 @@ spec:
         serverName: {{ include "cluster.osHost" . }}
       relabelings:
         - {sourceLabels: [__meta_kubernetes_pod_name], targetLabel: node}
-        - {targetLabel: environment, replacement: {{ include "cluster.env" . }}}
+        - {targetLabel: environment, replacement: {{ include "cluster.group" . }}}

@@ -36,6 +36,7 @@ config:
       path "secret/data/platform/ldap/users" { capabilities = ["read"] }   # test Job (LDAP test users)
 
   # Kubernetes auth roles: <role> = ServiceAccount <sa> in namespace <namespace> gets <policies>.
+  # "{env}" in name/namespace/sa/policies is expanded for every environment (group).
   roles:
     - {name: vault-snapshot, namespace: vault, sa: vault-snapshot, policies: [vault-snapshot]}
     - {name: ldap, namespace: ldap, sa: vault-auth, policies: [eso-ldap]}
@@ -43,7 +44,8 @@ config:
     - {name: traefik, namespace: kube-system, sa: vault-auth, policies: [eso-traefik]}
     - {name: seaweedfs, namespace: seaweedfs, sa: vault-auth, policies: [eso-seaweedfs]}
     - {name: argocd, namespace: argocd, sa: vault-auth, policies: [eso-argocd]}
-    - {name: "opensearch-{env}", namespace: "opensearch-{env}", sa: vault-auth, policies: ["eso-opensearch-{env}"]}
+    # OpenSearch group <env>: SecretStore <env>-opensearch-vault logs in with ServiceAccount <env>-opensearch-vault-auth
+    - {name: "opensearch-{env}", namespace: "opensearch-{env}", sa: "{env}-opensearch-vault-auth", policies: ["eso-opensearch-{env}"]}
 
   # Secrets created ONLY IF MISSING (never overwritten: a reinstall keeps every password).
   # value: "random:N" = N random alphanumeric characters, anything else = literal.

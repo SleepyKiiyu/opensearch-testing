@@ -1,13 +1,21 @@
 apiVersion: v2
 name: opensearch-cluster
 description: >-
-  One OpenSearch environment: OpenSearchCluster + Dashboards (run by the operator), TLS
-  certificates, Vault secrets, LDAP security config, Terraform config Job, tests, monitoring,
-  and the log producer application.
+  One OpenSearch environment ("group"): the UPSTREAM opensearch-cluster chart, unmodified
+  (OpenSearchCluster + Dashboards + users/roles/role bindings/ISM/index templates as operator
+  resources), plus what the lab adds around it: TLS certificates, Vault secrets, LDAP security
+  config, snapshot policy, Traefik route, monitoring, tests and the log producer application.
 type: application
-version: 2.0.0
+version: 3.0.0
 appVersion: "3.10.1"
 dependencies:
+  # Upstream chart, values under the key "opensearch" (alias). 3.3.5 = the chart of the operator
+  # release v3.0.0 (git tag v3.0.0 of opensearch-k8s-operator: identical templates).
+  # Upgrade = bump the version + `helm dependency update` (templates are never edited here).
+  - name: opensearch-cluster
+    alias: opensearch
+    version: 3.3.5
+    repository: https://opensearch-project.github.io/opensearch-k8s-operator/
   - name: log-producer
     version: 1.0.0
     repository: file://../log-producer
