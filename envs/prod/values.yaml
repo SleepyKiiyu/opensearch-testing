@@ -137,6 +137,7 @@ opensearch:
       secretKey: password
 
   # Index lifecycle (ISM). Descriptions: no ": " (rendered unquoted by the upstream chart).
+  # No empty lists (e.g. "transitions: []"): the operator drops them from the live object -> OutOfSync.
   ismPolicies:
     - name: app-logs
       description: app-logs data stream - rollover at 10gb or 1d, delete after 30d
@@ -153,7 +154,6 @@ opensearch:
           actions:
             - delete: {}
               retry: {count: 3, backoff: exponential, delay: 1m}
-          transitions: []
       # For data streams the template matches the STREAM name (its backing indices get the policy)
       ismTemplate: {indexPatterns: ["app-logs*"], priority: 100}
     - name: security-auditlog
@@ -169,7 +169,6 @@ opensearch:
           actions:
             - delete: {}
               retry: {count: 3, backoff: exponential, delay: 1m}
-          transitions: []
       ismTemplate: {indexPatterns: ["security-auditlog-*"], priority: 100}
 
   # Snapshot Management: every 2 hours (UTC), keep 48
