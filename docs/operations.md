@@ -192,6 +192,11 @@ Nothing to merge: the templates are never edited here.
 
 - An Application stuck on an old revision ("waiting for healthy state of …"): `make resync APP=<app>`
   (terminates the running operation, starts a new sync on the latest commit).
+- **Fresh cluster** (`make bootstrap` after a reset): the `product` apps start before the platform is
+  Healthy, and a chart whose cert-manager `Issuer`/`Certificate` was submitted before cert-manager's
+  webhook answered keeps its pod in `ContainerCreating` (secret `…-webhook-server-cert` / `trust-manager-tls`
+  not found; observed for `opensearch-operator` and `trust-manager`). Once `cert-manager` is Healthy:
+  `make resync APP=trust-manager` and `make resync APP=opensearch-operator`.
 - Never `kubectl edit` a managed resource: self-heal reverts it.
 - Break-glass admin: `make argocd-password`.
 

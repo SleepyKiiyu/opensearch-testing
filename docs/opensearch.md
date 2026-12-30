@@ -88,7 +88,7 @@ in `envs/test`). Inside one file, the fields shared by every node pool are a YAM
 | Helm release = cluster name | `<group>-opensearch` |
 | namespace | `opensearch-<group>` |
 | every Kubernetes object | `<group>-opensearch-<name>` (pods `<group>-opensearch-<pool>-N`, `<group>-opensearch-dashboards-…`, secrets, certificates…) |
-| label | `group: <group>` on every object of the chart (operator resources and pods included) and on the namespace |
+| label | `group: <group>` on every object of the chart (operator resources, pods, StatefulSets and the Dashboards Deployment included) and on the namespace. Not on the Services / PVCs the operator creates (they carry `opensearch.org/opensearch-cluster=<group>-opensearch`). Select with `group=<group>`: the Reloader chart also uses the key `group` |
 | exception | operator resources (`OpensearchRole`, `OpensearchUser`, ISM, templates…): the object name **is** the name inside OpenSearch (`readonly-all`, `app-writer`, `app-logs`), identical in every group (label `group` + namespace) |
 
 Everything of a group: `kubectl get all,secret,configmap,certificate,externalsecret,opensearchrole,opensearchuser -A -l group=test`.

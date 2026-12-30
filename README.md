@@ -100,7 +100,7 @@ kubectl -n vault exec -it vault-0 -c vault -- sh -c 'vault login -method=ldap us
 | `<env>/opensearch/{app-writer,monitoring,dashboards-cookie,s3-snapshots}` | service users, Dashboards cookie key, S3 keys |
 | `platform/monitoring/{grafana-admin,basic-auth}`, `platform/seaweedfs/s3-admin` | platform credentials |
 
-## Test cases (run automatically after every sync, `35/35`)
+## Test cases (run automatically after every sync, `37/37`)
 
 | LDAP group | User | OpenSearch roles | Verified |
 |---|---|---|---|

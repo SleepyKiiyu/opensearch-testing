@@ -59,6 +59,14 @@ re-creates them (the log producer retries; Prometheus misses a scrape).
 
 - ExternalSecrets (passwords) are in sync wave `-1`; the cluster and the operator resources in
   wave `0`. The operator waits for the cluster (it re-queues every 10 s while it is not ready).
+- **When a group is created**, the operator's validating webhook rejects every user/role/ISM…
+  resource whose `OpenSearchCluster` does not exist YET ("referenced OpenSearch cluster '…' not
+  found: no matches for kind OpenSearchCluster in version opensearch.opster.io/v1" - the legacy
+  API fallback hides the real "not found"). They are in the same wave as the cluster, and the
+  upstream templates give them the same annotations as the cluster (no separate wave possible
+  without editing them), so the first sync attempt fails for them and **Argo CD's retry applies
+  them** a few seconds later (observed: everything `CREATED` within minutes of the cluster
+  turning green). Only the very first sync of a group is affected.
 - Argo CD health of every operator resource = its `status.state`: `CREATED` → Healthy,
   `ERROR` / `IGNORED` → Degraded (`bootstrap/argocd/values.yaml`). So the sync - and the PostSync
   tests - wait until the configuration exists inside OpenSearch.
