@@ -2,11 +2,14 @@
 {{- $name := printf "%s-log-producer" .Release.Name -}}
 {{- $url := .Values.opensearch.url | default (printf "https://%s.%s.svc:9200" .Release.Name .Release.Namespace) -}}
 {{- $secret := .Values.opensearch.credentialsSecret | default (printf "%s-app-writer" .Release.Name) -}}
+{{- $group := .Values.global.group | default "" -}}
+{{- $labels := printf "{app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: %s%s}" .Release.Name (ternary (printf ", group: %s" $group) "" (ne $group "")) -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
+  labels: {{ $labels }}
 data:
   producer.py: |
     {{- .Files.Get "files/producer.py" | nindent 4 }}
@@ -16,7 +19,7 @@ kind: Deployment
 metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
-  labels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+  labels: {{ $labels }}
   annotations:
     argocd.argoproj.io/sync-wave: "2"
     secret.reloader.stakater.com/reload: {{ $secret }}     # restart on password rotation
@@ -26,7 +29,7 @@ spec:
     matchLabels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
   template:
     metadata:
-      labels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+      labels: {{ $labels }}
       annotations:
         checksum/code: {{ .Files.Get "files/producer.py" | sha256sum }}
     spec:
@@ -63,7 +66,7 @@ spec:
             - {name: DATA_STREAM, value: {{ .Values.opensearch.dataStream | quote }}}
             - {name: BATCH_SIZE, value: {{ .Values.producer.batchSize | quote }}}
             - {name: INTERVAL_SECONDS, value: {{ .Values.producer.intervalSeconds | quote }}}
-            - {name: ENVIRONMENT, value: {{ .Values.global.environment | default "unknown" | quote }}}
+            - {name: ENVIRONMENT, value: {{ $group | default "unknown" | quote }}}
             - name: OPENSEARCH_USERNAME
               valueFrom: {secretKeyRef: {name: {{ $secret }}, key: username}}
             - name: OPENSEARCH_PASSWORD
@@ -102,7 +105,7 @@ kind: Service
 metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
-  labels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
+  labels: {{ $labels }}
 spec:
   selector: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
   ports:
@@ -113,6 +116,7 @@ kind: ServiceMonitor
 metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
+  labels: {{ $labels }}
 spec:
   selector:
     matchLabels: {app.kubernetes.io/name: log-producer, app.kubernetes.io/instance: {{ .Release.Name }}}
@@ -126,6 +130,7 @@ kind: PodDisruptionBudget
 metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
+  labels: {{ $labels }}
 spec:
   maxUnavailable: 1
   selector:

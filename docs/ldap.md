@@ -60,7 +60,7 @@ ldapsearch -H ldaps://ldap.ldap.svc.cluster.local:636 -x -D uid=opensearch,cn=sy
 ```
 
 What OpenSearch resolved: Dev Tools as the user → `GET _plugins/_security/authinfo`
-(`backend_roles` = LDAP groups, `roles` = after Terraform mappings).
+(`backend_roles` = LDAP groups, `roles` = after the role bindings, `opensearch.usersRoleBinding`).
 
 Docs: [389-DS documentation](https://www.port389.org/docs/389ds/documentation.html)
 

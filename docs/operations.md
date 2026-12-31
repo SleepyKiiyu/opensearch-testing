@@ -28,8 +28,8 @@ There is deliberately **no REST ingress**: operators use port-forward / Dev Tool
 make rolling-restart ENV=prod
 ```
 
-This edits `global.restartedAt` in `envs/prod/values.yaml`, commits and pushes. The value is a pod
-annotation (`lab/restarted-at`, added to every pool by `templates/cluster.yaml`), so the pod template changes and the
+This sets a new date in the node pool annotation `lab/restarted-at` (the `&pool` block of
+`envs/prod/values.yaml`), commits and pushes. The pod template changes, so the
 **operator** restarts the nodes **one at a time**: it deletes a pod, waits until the node is back
 and the cluster is **green** (or at least no shard is initializing/relocating and no primary would
 be lost), then continues. Observed on `test`: 3 nodes restarted in ~6 minutes, cluster yellow
@@ -41,7 +41,7 @@ Prerequisites / checks:
 - During: `kubectl -n opensearch-prod get pods -w` and the operator events (`RollingRestart`).
 - The PodDisruptionBudget (`maxUnavailable: 1`) also protects against concurrent `kubectl drain`.
 
-Any change of `opensearch.yml` (`opensearch.settings`), JVM options, plugins or keystore triggers the
+Any change of `opensearch.yml` (`opensearch.cluster.general.additionalConfig`), JVM options, plugins or keystore triggers the
 same rolling restart automatically.
 
 Dashboards only: `make dashboards-restart ENV=prod` (Deployment rollout).
@@ -49,10 +49,12 @@ Dashboards only: `make dashboards-restart ENV=prod` (Deployment rollout).
 ## 2. Version upgrade (OpenSearch / Dashboards)
 
 1. Read the release notes; check the exporter plugin exists for the new version
-   (`opensearch.plugins` URL in `values.yaml`) — the plugin version must match exactly.
-2. Upgrade **test** first: `envs/test/values.yaml` → `opensearch.version` + `opensearch.plugins`
-   (exporter URL) and `dashboards.version` → commit → `make push`. (The truststore init container
-   uses the OpenSearch image: it follows automatically.)
+   (`opensearch.cluster.general.pluginsList` URL in `values.yaml`) — the plugin version must match exactly.
+2. Upgrade **test** first: in `envs/test/values.yaml` override `opensearch.cluster.general.version`
+   + `pluginsList` (exporter URL) and `opensearch.cluster.dashboards.version`, and set the same
+   version on the truststore init container image of the `&pool` block (`make template ENV=test`
+   fails if they differ) → commit → `make push`. Once prod is done, move the versions to the base
+   `values.yaml`.
 3. The operator performs a **rolling upgrade** (one node at a time, waiting for green). Never skip
    a major version; Dashboards must not be newer than OpenSearch.
 4. Wait for the test Job (`kubectl -n opensearch-test logs job/test-opensearch-tests`), then repeat for prod.
@@ -61,7 +63,7 @@ Docs: [rolling upgrade](https://docs.opensearch.org/3.10/install-and-configure/u
 
 ## 3. Scaling
 
-- **Data nodes**: change `replicas` of the pool in `envs/<env>/values.yaml`. Scale-up: new nodes join,
+- **Data nodes**: change `replicas` of the pool in `envs/<group>/values.yaml`. Scale-up: new nodes join,
   shards rebalance. Scale-down: the operator drains the shards off the node first (`smartScaler`).
 - **Cluster managers**: keep 3. The operator excludes a node from the voting configuration before
   removing it (no quorum loss).
@@ -139,8 +141,8 @@ cert-manager renews every certificate 30 days before expiry (90-day certificates
 | What | How |
 |---|---|
 | LDAP user (alice…) | `vault kv patch secret/platform/ldap/users alice=<new>` → ESO (≤1 h, or annotate the ExternalSecret `force-sync=$(date +%s)`) → next `ldap` sync applies it (or `make resync APP=ldap`) |
-| OpenSearch `admin` / `kibanaserver` | `vault kv patch secret/<env>/opensearch/admin password=<new>` → ESO updates the Secret → the operator writes the new hash (securityadmin Job); restart Dashboards for kibanaserver |
-| `app-writer`, `monitoring` | patch in Vault → ESO → `make resync APP=product-<env>` (Terraform applies it); Reloader restarts the producer |
+| OpenSearch `admin` / `kibanaserver` | `vault kv patch secret/<group>/opensearch/admin password=<new>` → ESO updates the Secret → the operator writes the new hash (securityadmin Job); restart Dashboards for kibanaserver |
+| `app-writer`, `monitoring` | patch in Vault → ESO updates the Secret → the operator updates the user (`OpensearchUser`, within 30 s); Reloader restarts the producer |
 | LDAP bind accounts | patch `secret/platform/ldap/bind-<consumer>` → resync `ldap` + the consumer |
 
 Vault login for humans: `kubectl -n vault exec -it vault-0 -c vault -- vault login -method=ldap username=alice`.
@@ -161,17 +163,40 @@ make vault-status
 3. `make status`: everything converges by itself (OpenSearch clusters re-form from their volumes).
 4. If an Application stays "waiting for healthy state" on an old revision: `make resync APP=<name>`.
 
-## 14. Configuration drift
+## 14. Configuration drift / operator resource in error
 
-`OpenSearchConfigDrift` = the hourly `terraform plan` found a difference (someone changed a role in
-Dashboards, …). Look at the failed Job's log
-(`kubectl -n opensearch-$ENV logs job/<drift-job>`); either put the change in Git, or let the next
-sync revert it (`make resync APP=product-$ENV`). See [terraform.md](terraform.md#drift).
+The operator re-applies users, roles, role bindings, ISM policies, templates and the snapshot policy
+every 30 s: a hand-made change to one of them is reverted (put it in Git instead). An operator
+resource that cannot be applied shows as **Degraded** in Argo CD (`ArgoCDAppUnhealthy`):
+`kubectl -n opensearch-$ENV get opensearchroles,opensearchusers,opensearchuserrolebindings,opensearchismpolicies,opensearchindextemplates,opensearchsnapshotpolicies`
+then `kubectl describe` the one in `ERROR` (`status.reason`). See [opensearch-security.md](opensearch-security.md).
+
+## 14b. Upgrade the operator or the upstream charts
+
+Both charts are wrappers of the upstream charts (tag `v3.0.0` today). New operator release:
+bump `opensearch-operator` in `charts/product/opensearch-operator/Chart.yaml` and
+`opensearch-cluster` in `charts/product/opensearch-cluster/Chart.yaml`, run `make helm-deps`,
+read the charts' CHANGELOG for renamed values, `make lint` (renders every group), commit, `make push`.
+Nothing to merge: the templates are never edited here.
+
+## 14c. Add or destroy a group (environment)
+
+- Add: copy `envs/test/values.yaml` to `envs/<group>/values.yaml`, replace `test` everywhere
+  (`make template ENV=<group>` validates the names), add `<group>` to `environments` in
+  `argocd/root/values.yaml` (Vault role/secrets, S3 bucket and AppProject follow), commit, `make push`.
+- Destroy: remove it from `environments` → Argo CD deletes `product-<group>` and everything it
+  created; then `kubectl delete ns opensearch-<group>` (volumes). Inventory before:
+  `kubectl get all,pvc,secret,certificate -A -l group=<group>`.
 
 ## 15. Argo CD
 
 - An Application stuck on an old revision ("waiting for healthy state of …"): `make resync APP=<app>`
   (terminates the running operation, starts a new sync on the latest commit).
+- **Fresh cluster** (`make bootstrap` after a reset): the `product` apps start before the platform is
+  Healthy, and a chart whose cert-manager `Issuer`/`Certificate` was submitted before cert-manager's
+  webhook answered keeps its pod in `ContainerCreating` (secret `…-webhook-server-cert` / `trust-manager-tls`
+  not found; observed for `opensearch-operator` and `trust-manager`). Once `cert-manager` is Healthy:
+  `make resync APP=trust-manager` and `make resync APP=opensearch-operator`.
 - Never `kubectl edit` a managed resource: self-heal reverts it.
 - Break-glass admin: `make argocd-password`.
 

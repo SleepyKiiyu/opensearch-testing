@@ -54,6 +54,28 @@ configs:
         end
       end
       return hs
+    # 2b. Operator resources (users, roles, role bindings, ISM, templates, snapshot policy):
+    #     Healthy once the operator applied them (status.state CREATED); ERROR/IGNORED = Degraded.
+    #     Makes the sync - and the PostSync tests - wait for the configuration inside OpenSearch.
+    resource.customizations.health.opensearch.org_OpensearchRole: &opensearchResourceHealth |
+      hs = {status = "Progressing", message = "Waiting for the operator"}
+      if obj.status ~= nil and obj.status.state ~= nil then
+        hs.message = obj.status.state .. (obj.status.reason and (": " .. obj.status.reason) or "")
+        if obj.status.state == "CREATED" then
+          hs.status = "Healthy"
+        elseif obj.status.state == "ERROR" or obj.status.state == "IGNORED" then
+          hs.status = "Degraded"
+        end
+      end
+      return hs
+    resource.customizations.health.opensearch.org_OpensearchUser: *opensearchResourceHealth
+    resource.customizations.health.opensearch.org_OpensearchUserRoleBinding: *opensearchResourceHealth
+    resource.customizations.health.opensearch.org_OpenSearchISMPolicy: *opensearchResourceHealth
+    resource.customizations.health.opensearch.org_OpensearchIndexTemplate: *opensearchResourceHealth
+    resource.customizations.health.opensearch.org_OpensearchSnapshotPolicy: *opensearchResourceHealth
+    resource.customizations.health.opensearch.org_OpensearchTenant: *opensearchResourceHealth
+    resource.customizations.health.opensearch.org_OpensearchActionGroup: *opensearchResourceHealth
+    resource.customizations.health.opensearch.org_OpensearchComponentTemplate: *opensearchResourceHealth
     # 3. PVC: with WaitForFirstConsumer storage (local-path) a PVC stays Pending until a pod
     #    uses it (e.g. a CronJob volume). That is normal, not a failure.
     resource.customizations.health.PersistentVolumeClaim: |
@@ -110,6 +132,10 @@ configs:
       name: argo
       type: helm
       url: https://argoproj.github.io/argo-helm
+    opensearch-operator:              # upstream opensearch-operator + opensearch-cluster charts
+      name: opensearch-operator
+      type: helm
+      url: https://opensearch-project.github.io/opensearch-k8s-operator/
 
 controller:
   replicas: 1                            # >1 = sharding by cluster; one cluster here

@@ -1,43 +1,192 @@
 # =============================================================================================
-# Environment "prod" - overrides of charts/product/opensearch-cluster/values.yaml
+# Group (environment) "prod" - overrides of charts/product/opensearch-cluster/values.yaml
 # Topology: 3 DEDICATED cluster managers (stable elections, never busy with data) +
 # 3 data/ingest nodes + 2 Dashboards replicas. Sizes are lab-sized: see docs/opensearch.md
 # "Sizing" for real production numbers.
+#
+# Every resource is "prod-opensearch-<name>" + label group=prod. Helm does not evaluate
+# templates in values files, so the names below are literal: templates/validate.yaml checks
+# them against "group". New group = copy this file to envs/<group>/ and replace "prod".
 # =============================================================================================
+group: prod
 global:
-  restartedAt: "never"        # change (e.g. a date) + commit + make push = rolling restart of the nodes
+  group: prod
 
 opensearch:
-  nodePools:
-    - component: masters
-      replicas: 3
-      diskSize: "2Gi"
-      roles: [cluster_manager]
-      # 512m heap in 1Gi was OOMKilled under load: the JVM needs ~0.5-1 GiB OUTSIDE the heap
-      # (direct memory = heap/2, metaspace, threads, code cache), whatever the heap size.
-      jvm: -Xms1g -Xmx1g
-      resources:
-        requests: {cpu: 250m, memory: 2Gi}
-        limits: {memory: 2Gi}
-    - component: data
-      replicas: 3
-      diskSize: "20Gi"
-      roles: [data, ingest]
-      jvm: -Xms1536m -Xmx1536m
-      resources:
-        requests: {cpu: 500m, memory: 3Gi}
-        limits: {memory: 3Gi}
+  cluster:
+    name: prod-opensearch
+    labels: {group: prod}            # on the OpenSearchCluster and every operator resource
 
-dashboards:
-  replicas: 2
+    general:
+      # S3 credentials (Vault -> ExternalSecret) -> OpenSearch keystore
+      keystore:
+        - secret: {name: prod-opensearch-s3-keystore}
+          keyMappings:
+            accessKey: s3.client.default.access_key
+            secretKey: s3.client.default.secret_key
+      # Snapshot repository "snapshots", registered by the operator (policy: snapshotPolicies below)
+      snapshotRepositories:
+        - name: snapshots
+          type: s3
+          settings:
+            bucket: opensearch-prod-snapshots
+            base_path: prod-opensearch
+            # Async operations (deletes...) default to the AWS CRT client, which has its own native
+            # TLS stack (ignores the JVM truststore) and fails against SeaweedFS ("bad record MAC").
+            # "netty" uses the JVM TLS stack + our truststore.
+            s3_async_client_type: netty
+      additionalVolumes:
+        - name: sandbox-ca           # lab root CA (trust-manager ConfigMap): trust for LDAPS + S3
+          path: /usr/share/opensearch/config/sandbox-ca
+          configMap: {name: sandbox-ca}
+        - name: truststore           # JVM truststore = JDK CAs + lab CA (init container "truststore")
+          path: /usr/share/opensearch/config/truststore
+          emptyDir: {}
+        - name: jvm-options          # tells the JVM to use that truststore (ConfigMap in templates/tls.yaml)
+          path: /usr/share/opensearch/config/jvm.options.d/sandbox.options
+          subPath: sandbox.options
+          configMap: {name: prod-opensearch-jvm-options}
 
-opensearchConfig:
-  retention:
-    appLogs: 30d
-    auditLogs: 90d
-  rollover:
-    minSize: 10gb
-    minAge: 1d
-  snapshots:
-    schedule: "0 */2 * * *"                   # every 2 hours
-    keep: 48
+    security:
+      config:
+        adminCredentialsSecret: {name: prod-opensearch-admin-credentials}  # "admin" user (Vault)
+        adminSecret: {name: prod-opensearch-admin-cert}                    # super-admin client certificate
+        securityConfigSecret: {name: prod-opensearch-securityconfig}       # config.yml, internal_users.yml, audit.yml
+      tls:
+        transport:
+          secret: {name: prod-opensearch-transport-tls}
+          nodesDn: ["CN=prod-opensearch-node,O=Sandbox Lab"]
+        http:
+          secret: {name: prod-opensearch-http-tls}
+          adminDn: ["CN=prod-opensearch-admin,O=Sandbox Lab"]
+
+    dashboards:
+      replicas: 2
+      labels: {group: prod}
+      opensearchCredentialsSecret: {name: prod-opensearch-kibanaserver}   # Dashboards server account
+      tls:
+        secret: {name: prod-opensearch-dashboards-tls}
+      env:
+        - name: COOKIE_PASSWORD      # shared by all replicas: sessions survive a replica switch
+          valueFrom: {secretKeyRef: {name: prod-opensearch-dashboards-cookie, key: password}}
+
+    # Pods: prod-opensearch-<component>-<n>. Fields shared by every pool of this group are in the
+    # "&pool" block (YAML merge key), the rest is per pool.
+    nodePools:
+      - component: masters
+        <<: &pool
+          labels: {group: prod}
+          annotations:
+            # Rolling restart trigger (GitOps): `make rolling-restart ENV=prod` sets a new date;
+            # the operator restarts the nodes ONE AT A TIME, waiting for green.
+            lab/restarted-at: "never"
+          pdb: {enable: true, maxUnavailable: 1}     # voluntary disruptions: one node at a time
+          topologySpreadConstraints:                 # spread across Kubernetes nodes when there are several
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels: {opensearch.org/opensearch-cluster: prod-opensearch}
+          initContainers:
+            - name: truststore       # JDK CAs + lab root CA -> emptyDir "truststore"
+              image: docker.io/opensearchproject/opensearch:3.10.1    # = general.image:general.version
+              command: [/bin/sh, -ec]
+              args:
+                - >-
+                  cp /usr/share/opensearch/jdk/lib/security/cacerts /truststore/cacerts &&
+                  chmod 600 /truststore/cacerts &&
+                  /usr/share/opensearch/jdk/bin/keytool -importcert -noprompt -alias sandbox-root-ca
+                  -file /sandbox-ca/ca.crt -keystore /truststore/cacerts -storepass changeit
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {memory: 256Mi}
+              volumeMounts:
+                - {name: truststore, mountPath: /truststore}
+                - {name: sandbox-ca, mountPath: /sandbox-ca}
+        replicas: 3
+        diskSize: "2Gi"
+        roles: [cluster_manager]
+        # 512m heap in 1Gi was OOMKilled under load: the JVM needs ~0.5-1 GiB OUTSIDE the heap
+        # (direct memory = heap/2, metaspace, threads, code cache), whatever the heap size.
+        jvm: -Xms1g -Xmx1g
+        resources:
+          requests: {cpu: 250m, memory: 2Gi}
+          limits: {memory: 2Gi}
+      - component: data
+        <<: *pool
+        replicas: 3
+        diskSize: "20Gi"
+        roles: [data, ingest]
+        jvm: -Xms1536m -Xmx1536m
+        resources:
+          requests: {cpu: 500m, memory: 3Gi}
+          limits: {memory: 3Gi}
+
+  # Service accounts (passwords: Vault secret/prod/opensearch/<user> -> ExternalSecret)
+  users:
+    - name: app-writer
+      secretName: prod-opensearch-app-writer
+      secretKey: password
+    - name: monitoring
+      secretName: prod-opensearch-monitoring
+      secretKey: password
+
+  # Index lifecycle (ISM). Descriptions: no ": " (rendered unquoted by the upstream chart).
+  # No empty lists (e.g. "transitions: []"): the operator drops them from the live object -> OutOfSync.
+  ismPolicies:
+    - name: app-logs
+      description: app-logs data stream - rollover at 10gb or 1d, delete after 30d
+      defaultState: hot
+      states:
+        - name: hot
+          actions:
+            - rollover: {minSize: 10gb, minIndexAge: 1d}
+              retry: {count: 3, backoff: exponential, delay: 1m}
+          transitions:
+            - stateName: delete
+              conditions: {minIndexAge: 30d}
+        - name: delete
+          actions:
+            - delete: {}
+              retry: {count: 3, backoff: exponential, delay: 1m}
+      # For data streams the template matches the STREAM name (its backing indices get the policy)
+      ismTemplate: {indexPatterns: ["app-logs*"], priority: 100}
+    - name: security-auditlog
+      description: security-auditlog-* - delete after 90d
+      defaultState: keep
+      states:
+        - name: keep
+          actions: []
+          transitions:
+            - stateName: delete
+              conditions: {minIndexAge: 90d}
+        - name: delete
+          actions:
+            - delete: {}
+              retry: {count: 3, backoff: exponential, delay: 1m}
+      ismTemplate: {indexPatterns: ["security-auditlog-*"], priority: 100}
+
+  # Snapshot Management: every 2 hours (UTC), keep 48
+  snapshotPolicies:
+    - name: scheduled-snapshots
+      description: Snapshots every 2 hours (UTC), keep 48
+      enabled: true
+      creation:
+        schedule: {cron: {expression: "0 */2 * * *", timezone: UTC}}
+        timeLimit: 1h
+      deletion:
+        schedule: {cron: {expression: "0 */2 * * *", timezone: UTC}}
+        deleteCondition: {maxCount: 48, minCount: 1}
+        timeLimit: 1h
+      snapshotConfig:
+        repository: snapshots
+        indices: "*"
+        ignoreUnavailable: true
+        includeGlobalState: true
+        partial: false
+        dateFormat: yyyy-MM-dd-HH-mm

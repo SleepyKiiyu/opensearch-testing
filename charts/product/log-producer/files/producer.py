@@ -121,7 +121,7 @@ def main():
                 LAST_OK.set_to_current_time()
             backoff = 1.0
             stop.wait(INTERVAL)
-        except Exception as exc:  # network, auth (401/403) before Terraform created the user, ...
+        except Exception as exc:  # network, auth (401/403) before the operator created the user, ...
             EVENTS.labels("failed").inc(len(actions))
             log.error(f"bulk failed ({type(exc).__name__}: {str(exc)[:200]}), retrying in {backoff:.0f}s")
             stop.wait(backoff)

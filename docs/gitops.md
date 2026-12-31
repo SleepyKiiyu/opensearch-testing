@@ -50,16 +50,17 @@ with three more:
 |---|---|
 | `argoproj.io/Application` | the child app is Healthy |
 | `opensearch.org/OpenSearchCluster` | `status.phase=RUNNING` and `status.health=green` (PostSync Jobs wait for it) |
+| `opensearch.org/Opensearch{Role,User,UserRoleBinding,IndexTemplate,SnapshotPolicy,…}`, `OpenSearchISMPolicy` | `status.state=CREATED` (ERROR/IGNORED = Degraded) |
 | `PersistentVolumeClaim` | Bound, or Pending because of `WaitForFirstConsumer` |
 | `helm.cattle.io/HelmChartConfig` | always (no status) |
 
 Inside a chart, waves order resources too: SecretStore `-5` → certificates/ExternalSecrets `-1` →
-workloads `0` → PostSync hooks (Vault config, LDAP bootstrap, Terraform `1`, tests `2`).
+workloads and operator resources `0` → PostSync hooks (Vault config, LDAP bootstrap, tests `1`).
 
 ## AppProjects (guard rails)
 
 - `platform`: the Git repo + the 7 Helm repositories, any namespace, any cluster-scoped kind.
-- `product`: only the Git repo; only namespaces `opensearch-operator`, `opensearch-<env>`, `argocd`;
+- `product`: the Git repo + the upstream OpenSearch operator Helm repository (chart dependencies); only namespaces `opensearch-operator`, `opensearch-<env>`, `argocd`;
   cluster-scoped kinds limited to Namespace, CRDs, ClusterRoles/Bindings, admission webhooks.
 
 ## Authentication / RBAC

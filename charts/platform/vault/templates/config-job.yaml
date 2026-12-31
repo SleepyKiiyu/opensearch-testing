@@ -19,7 +19,7 @@ data:
     {{- $r := . }}
     {{- if contains "{env}" $r.name }}
     {{- range $env := $envs }}
-    {{ replace "{env}" $env $r.name }}|{{ replace "{env}" $env $r.namespace }}|{{ $r.sa }}|{{ replace "{env}" $env (join "," $r.policies) }}
+    {{ replace "{env}" $env $r.name }}|{{ replace "{env}" $env $r.namespace }}|{{ replace "{env}" $env $r.sa }}|{{ replace "{env}" $env (join "," $r.policies) }}
     {{- end }}
     {{- else }}
     {{ $r.name }}|{{ $r.namespace }}|{{ $r.sa }}|{{ join "," $r.policies }}

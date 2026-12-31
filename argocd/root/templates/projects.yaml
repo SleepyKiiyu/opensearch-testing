@@ -36,6 +36,7 @@ spec:
   description: OpenSearch operator + one OpenSearch stack per environment
   sourceRepos:
     - {{ .Values.git.repoURL }}
+    - https://opensearch-project.github.io/opensearch-k8s-operator/   # upstream operator + cluster charts (dependencies)
   destinations:
     - server: https://kubernetes.default.svc
       namespace: opensearch-operator

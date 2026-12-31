@@ -1,21 +1,45 @@
+# =============================================================================================
 # OpenSearch operator: one instance for every environment (watches all namespaces).
-# Everything else (CRDs, RBAC, webhook) is fixed in templates/ - read them, they are short.
-# User guide: https://github.com/opensearch-project/opensearch-k8s-operator/blob/main/docs/userguide/main.md
+# The templates are the upstream chart's (charts/opensearch-operator of opensearch-k8s-operator,
+# tag v3.0.0), used unmodified: everything below is a value of that chart.
+#   Values reference: helm show values opensearch-operator --repo https://opensearch-project.github.io/opensearch-k8s-operator/ --version 3.0.14
+#   User guide: https://github.com/opensearch-project/opensearch-k8s-operator/blob/v3.0.0/docs/userguide/main.md
+# =============================================================================================
+opensearch-operator:
+  # Resource names = release name "opensearch-operator" (the chart name is not appended twice)
+  fullnameOverride: opensearch-operator
 
-image:
-  repository: opensearchproject/opensearch-operator
-  tag: "3.0.0"
-  pullPolicy: IfNotPresent
+  manager:
+    image:
+      repository: opensearchproject/opensearch-operator
+      tag: "3.0.0"                     # default = chart appVersion; pinned for readability
+      pullPolicy: IfNotPresent
+    loglevel: info                     # debug | info | warn | error
+    watchNamespace:                    # empty = all namespaces
+    maxConcurrentReconciles: 1         # clusters reconciled in parallel
+    metricsBindAddress: "0"            # operator metrics off (nothing scrapes them)
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: 1000m, memory: 512Mi}  # = chart default CPU limit (a null would not remove it reliably)
+    # Pod Security "restricted" (namespace opensearch-operator)
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
 
-logLevel: info                  # debug | info | error
-watchNamespaces: []             # empty = all namespaces
-maxConcurrentReconciles: 1      # clusters reconciled in parallel
+  securityContext:                     # pod level
+    runAsNonRoot: true
+    seccompProfile: {type: RuntimeDefault}
 
-resources:
-  requests: {cpu: 100m, memory: 256Mi}
-  limits: {memory: 512Mi}
+  installCRDs: true                    # CRDs rendered by the chart (opensearch.org/v1)
+  legacyAPI:
+    enabled: false                     # no deprecated opensearch.opster.io API group
 
-# Validating webhook: rejects invalid OpenSearchCluster objects before they reach the operator.
-# Fail = the API server refuses OpenSearchCluster changes while the operator is down.
-webhook:
-  failurePolicy: Fail
+  # Validating webhook: rejects invalid objects before they reach the operator. Its serving
+  # certificate comes from a self-signed cert-manager Issuer (CA injected by cainjector).
+  # Fail = the API server refuses OpenSearch* changes while the operator is down.
+  webhook:
+    enabled: true
+    failurePolicy: Fail
+    certManager:
+      enabled: true

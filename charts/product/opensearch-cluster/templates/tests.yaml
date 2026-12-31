@@ -6,24 +6,29 @@ kind: ConfigMap
 metadata:
   name: {{ $name }}-tests
   namespace: {{ $ns }}
+  {{- include "cluster.metaLabels" . | nindent 2 }}
 data:
   run_tests.py: |
     {{- .Files.Get "files/tests/run_tests.py" | nindent 4 }}
 ---
-# Access-control tests, after the Terraform Job (same PostSync phase, later wave).
+# Access-control tests, after every sync once every resource is Healthy (the operator
+# resources included: Argo CD health = operator status CREATED, bootstrap/argocd/values.yaml).
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: {{ $name }}-tests
   namespace: {{ $ns }}
+  {{- include "cluster.metaLabels" . | nindent 2 }}
   annotations:
     argocd.argoproj.io/hook: PostSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   backoffLimit: 1
   ttlSecondsAfterFinished: 86400
   template:
+    metadata:
+      {{- include "cluster.metaLabels" . | nindent 6 }}
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
@@ -57,7 +62,7 @@ spec:
         - {name: tests, configMap: {name: {{ $name }}-tests}}
         - {name: ca, configMap: {name: sandbox-ca}}
         - {name: admin, secret: {secretName: {{ $name }}-admin-credentials}}
-        - {name: ldap, secret: {secretName: {{ $name }}-test-users}}
+        - {name: ldap, secret: {secretName: {{ $name }}-ldap-test-users}}
         - {name: app-writer, secret: {secretName: {{ $name }}-app-writer}}
         - {name: monitoring, secret: {secretName: {{ $name }}-monitoring}}
 {{- end }}

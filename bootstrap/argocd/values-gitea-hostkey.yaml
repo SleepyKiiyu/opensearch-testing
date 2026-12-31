@@ -3,4 +3,4 @@
 configs:
   ssh:
     extraHosts: |
-      gitea-ssh.gitea.svc.cluster.local ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ6uQT/mQcqkBxT/Nm01s05/M3OT08P4WefF1pSHNfOg
+      gitea-ssh.gitea.svc.cluster.local ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfjLYjPtcbP1n2oTOtxtPyDByVVhnAXyh7MuWebqAvB

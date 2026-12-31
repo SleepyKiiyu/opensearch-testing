@@ -2,7 +2,7 @@
 {{- define "product.syncPolicy" -}}
 syncPolicy:
   automated:
-    prune: true
+    prune: {{ .prune }}
     selfHeal: true
   syncOptions:
     - CreateNamespace=true
@@ -13,6 +13,12 @@ syncPolicy:
     backoff: {duration: 15s, factor: 2, maxDuration: 5m}
 {{- end -}}
 {{- with .Values.operator }}{{ if .enabled }}
+# The operator = the UPSTREAM chart (CRDs included), unmodified. Deleting a CRD deletes every object
+# of that kind: deleting the OpenSearchCluster CRD would delete every cluster. The upstream chart
+# cannot carry Argo CD annotations, so the protection is on this Application instead:
+#   - no resources-finalizer: deleting the Application leaves its resources (CRDs) in place
+#   - prune: false: Argo CD never deletes a resource that disappears from the chart (a CRD
+#     dropped by a future version shows as "requires pruning": prune it by hand, knowingly)
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -20,8 +26,6 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: {{ .wave | quote }}
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: product
   source:
@@ -33,7 +37,7 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ .namespace }}
-  {{- include "product.syncPolicy" . | nindent 2 }}
+  {{- include "product.syncPolicy" (dict "prune" false) | nindent 2 }}
     managedNamespaceMetadata:
       labels:
         pod-security.kubernetes.io/enforce: restricted
@@ -41,8 +45,9 @@ spec:
 {{- with .Values.cluster }}{{ if .enabled }}
 {{- range $env := $g.environments }}
 ---
-# OpenSearch environment "{{ $env }}": cluster + Dashboards, Terraform config job,
-# log producer, tests. Values: charts/product/opensearch-cluster/values.yaml + envs/{{ $env }}/values.yaml
+# OpenSearch group (environment) "{{ $env }}": cluster + Dashboards + users/roles/role bindings/ISM
+# (operator resources), log producer, tests. Every resource: {{ $env }}-opensearch-*, label group={{ $env }}.
+# Values: charts/product/opensearch-cluster/values.yaml + envs/{{ $env }}/values.yaml (group: {{ $env }})
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -59,21 +64,20 @@ spec:
     targetRevision: {{ $g.git.revision }}
     path: {{ $.Values.cluster.path }}
     helm:
-      releaseName: {{ $env }}-opensearch
+      releaseName: {{ $env }}-opensearch      # = cluster name (checked by templates/validate.yaml)
       valueFiles:
         - values.yaml
         - ../../../envs/{{ $env }}/values.yaml
       valuesObject:
-        global: {{ toYaml (merge (dict "environment" $env) $g) | nindent 10 }}
-        environment: {{ $env }}
+        global: {{ toYaml (omit $g "environments") | nindent 10 }}
   destination:
     server: https://kubernetes.default.svc
     namespace: opensearch-{{ $env }}
-  {{- include "product.syncPolicy" . | nindent 2 }}
+  {{- include "product.syncPolicy" (dict "prune" true) | nindent 2 }}
     managedNamespaceMetadata:
       labels:
         pod-security.kubernetes.io/enforce: baseline
         pod-security.kubernetes.io/warn: restricted
-        lab/environment: {{ $env }}
+        group: {{ $env }}
 {{- end }}
 {{- end }}{{ end }}
